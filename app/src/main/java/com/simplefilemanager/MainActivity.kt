@@ -928,7 +928,13 @@ private fun FileManagerScreen() {
                 }
             }.getOrNull()
         }
-        val apkLabel = apkInfo?.applicationInfo?.loadLabel(ctx.packageManager)?.toString()
+        val apkLabel = apkInfo?.applicationInfo?.let { archiveApp ->
+            apkTempFile?.let { temp ->
+                archiveApp.sourceDir = temp.absolutePath
+                archiveApp.publicSourceDir = temp.absolutePath
+            }
+            runCatching { archiveApp.loadLabel(ctx.packageManager).toString() }.getOrNull()
+        }
         val apkPackage = apkInfo?.packageName
         val typeHint = when {
             isApk -> "Android uygulama paketi" + (apkLabel?.let { " • $it" } ?: "")
