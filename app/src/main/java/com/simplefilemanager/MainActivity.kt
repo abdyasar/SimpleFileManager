@@ -1,6 +1,8 @@
 package com.simplefilemanager
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -58,7 +60,9 @@ private fun FileManagerScreen() {
     var dialog by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<DocumentFile?>(null) }
     var showSearch by remember { mutableStateOf(false) }
-    var showOnlyApk by remember { mutableStateOf(false) }
+    var installedApps by remember { mutableStateOf(emptyList<ApplicationInfo>()) }
+    var appCategory by remember { mutableStateOf(0) }
+    var showInstalledApps by remember { mutableStateOf(false) }
     var hasAllFilesAccess by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
     }
@@ -82,7 +86,7 @@ private fun FileManagerScreen() {
         if (hasAllFilesAccess) {
             root = internalStorage
             current = internalStorage
-            showOnlyApk = false
+            showInstalledApps = false
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
         }
@@ -99,7 +103,7 @@ private fun FileManagerScreen() {
         } else {
             root = internalStorage
             current = internalStorage
-            showOnlyApk = false
+            showInstalledApps = false
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
         }
@@ -210,23 +214,18 @@ private fun FileManagerScreen() {
                                                 current = DocumentFile.fromFile(
                                                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                                                 )
-                                                showOnlyApk = false
+                                                showInstalledApps = false
                                                 query = ""
                                                 refresh()
                                                 scope.launch { pagerState.animateScrollToPage(1) }
                                             }
                                         }
                                         "apps" -> {
-                                            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                                                openInternalStorage()
-                                            } else {
-                                                root = internalStorage
-                                                current = internalStorage
-                                                showOnlyApk = true
-                                                query = ""
-                                                refresh()
-                                                scope.launch { pagerState.animateScrollToPage(1) }
-                                            }
+                                            installedApps = ctx.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                                            appCategory = 0
+                                            showInstalledApps = true
+                                            query = ""
+                                            scope.launch { pagerState.animateScrollToPage(1) }
                                         }
                                     }
                                 }
@@ -257,7 +256,87 @@ private fun FileManagerScreen() {
                             Spacer(Modifier.height(8.dp))
                         }
 
-                        if (current == null) {
+                        if (showInstalledApps) {
+                            Column(Modifier.fillMaxSize()) {
+                                Text(
+                                    "Telefona Kurulu Uygulamalar",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(bottom = 12.dp)
+                                )
+                                TabRow(selectedTabIndex = appCategory) {
+                                    Tab(
+                                        selected = appCategory == 0,
+                                        onClick = { appCategory = 0 },
+                                        text = { Text("Kullanıcı Uygulamaları") }
+                                    )
+                                    Tab(
+                                        selected = appCategory == 1,
+                                        onClick = { appCategory = 1 },
+                                        text = { Text("Sistem Uygulamaları") }
+                                    )
+                                }
+                                val visibleApps = installedApps.filter { app ->
+                                    val isSystem = app.flags and (
+                                        ApplicationInfo.FLAG_SYSTEM or
+                                            ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+                                    ) != 0
+                                    if (appCategory == 1) isSystem else !isSystem
+                                }.sortedBy { it.loadLabel(ctx.packageManager).toString().lowercase() }
+
+                                if (visibleApps.isEmpty()) {
+                                    Box(
+                                        Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("Bu kategoride uygulama bulunamadı.")
+                                    }
+                                } else {
+                                    LazyColumn {
+                                        items(visibleApps, key = { it.packageName }) { app ->
+                                            Row(
+                                                Modifier.fillMaxWidth()
+                                                    .clickable {
+                                                        val launchIntent = ctx.packageManager
+                                                            .getLaunchIntentForPackage(app.packageName)
+                                                        if (launchIntent != null) {
+                                                            runCatching { ctx.startActivity(launchIntent) }
+                                                        }
+                                                    }
+                                                    .padding(vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Android,
+                                                    contentDescription = null,
+                                                    tint = Blue,
+                                                    modifier = Modifier.size(40.dp)
+                                                )
+                                                Column(
+                                                    Modifier.weight(1f).padding(start = 14.dp)
+                                                ) {
+                                                    Text(
+                                                        app.loadLabel(ctx.packageManager).toString(),
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                    Text(
+                                                        app.packageName,
+                                                        color = Color.Gray,
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
+                                                Icon(
+                                                    Icons.Default.OpenInNew,
+                                                    contentDescription = "Uygulamayı aç",
+                                                    tint = Color.Gray
+                                                )
+                                            }
+                                            HorizontalDivider()
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (current == null) {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = Blue),
                                 modifier = Modifier.fillMaxWidth()
@@ -340,7 +419,7 @@ private fun FileManagerScreen() {
                                                 Modifier.weight(1f).clickable {
                                                     if (f.isDirectory) {
                                                         current = f
-                                                        showOnlyApk = false
+                                                        showInstalledApps = false
                                                         query = ""
                                                     } else {
                                                         runCatching {
