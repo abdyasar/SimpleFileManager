@@ -58,6 +58,7 @@ private fun FileManagerScreen() {
     var dialog by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<DocumentFile?>(null) }
     var showSearch by remember { mutableStateOf(false) }
+    var showOnlyApk by remember { mutableStateOf(false) }
     var hasAllFilesAccess by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
     }
@@ -81,6 +82,7 @@ private fun FileManagerScreen() {
         if (hasAllFilesAccess) {
             root = internalStorage
             current = internalStorage
+            showOnlyApk = false
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
         }
@@ -97,6 +99,7 @@ private fun FileManagerScreen() {
         } else {
             root = internalStorage
             current = internalStorage
+            showOnlyApk = false
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
         }
@@ -184,54 +187,56 @@ private fun FileManagerScreen() {
                         Modifier.fillMaxSize().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Blue),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(20.dp)) {
-                                Text(
-                                    "Dosya Yöneticisi",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    "Dosyalarınıza ve klasörlerinize kolayca erişin.",
-                                    color = Color.White
-                                )
-                                Spacer(Modifier.height(16.dp))
-                                Button(onClick = { openInternalStorage() }) {
-                                    Icon(Icons.Default.Folder, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Dahili depolamayı aç")
-                                }
-                            }
-                        }
                         Text(
-                            "Kategoriler",
+                            "Hızlı Erişim",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        listOf(
-                            Icons.Default.Image to "Resimler",
-                            Icons.Default.VideoLibrary to "Videolar",
-                            Icons.Default.MusicNote to "Ses dosyaları",
-                            Icons.Default.Description to "Belgeler",
-                            Icons.Default.Download to "İndirilenler",
-                            Icons.Default.Android to "APK dosyaları"
-                        ).forEach { (icon, label) ->
+                        val homeItems = listOf(
+                            Triple(Icons.Default.Folder, "Dahili Depolama", "storage"),
+                            Triple(Icons.Default.Download, "İndirilenler", "downloads"),
+                            Triple(Icons.Default.Android, "Programlar", "apps")
+                        )
+                        homeItems.forEach { (icon, label, type) ->
                             Card(
                                 modifier = Modifier.fillMaxWidth().clickable {
-                                    scope.launch { pagerState.animateScrollToPage(1) }
+                                    when (type) {
+                                        "storage" -> openInternalStorage()
+                                        "downloads" -> {
+                                            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                                                openInternalStorage()
+                                            } else {
+                                                root = internalStorage
+                                                current = DocumentFile.fromFile(
+                                                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                                                )
+                                                showOnlyApk = false
+                                                query = ""
+                                                refresh()
+                                                scope.launch { pagerState.animateScrollToPage(1) }
+                                            }
+                                        }
+                                        "apps" -> {
+                                            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                                                openInternalStorage()
+                                            } else {
+                                                root = internalStorage
+                                                current = internalStorage
+                                                showOnlyApk = true
+                                                query = ""
+                                                refresh()
+                                                scope.launch { pagerState.animateScrollToPage(1) }
+                                            }
+                                        }
+                                    }
                                 }
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(16.dp),
+                                    Modifier.fillMaxWidth().padding(18.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(icon, contentDescription = null, tint = Blue)
-                                    Spacer(Modifier.width(14.dp))
+                                    Spacer(Modifier.width(16.dp))
                                     Text(label, fontWeight = FontWeight.Medium)
                                     Spacer(Modifier.weight(1f))
                                     Icon(Icons.Default.ChevronRight, contentDescription = null)
@@ -307,7 +312,8 @@ private fun FileManagerScreen() {
                             }
 
                             val shown = files.filter {
-                                it.name.orEmpty().contains(query, true)
+                                (!showOnlyApk || (!it.isDirectory && it.name.orEmpty().endsWith(".apk", true))) &&
+                                    it.name.orEmpty().contains(query, true)
                             }
                             if (shown.isEmpty()) {
                                 Box(
@@ -334,6 +340,7 @@ private fun FileManagerScreen() {
                                                 Modifier.weight(1f).clickable {
                                                     if (f.isDirectory) {
                                                         current = f
+                                                        showOnlyApk = false
                                                         query = ""
                                                     } else {
                                                         runCatching {
