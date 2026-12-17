@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
@@ -269,7 +271,9 @@ private fun FileManagerScreen() {
                         Triple(Icons.Default.Download, "İndirilenler", "downloads")
                     )
                     Column(
-                        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         OutlinedTextField(
@@ -278,6 +282,21 @@ private fun FileManagerScreen() {
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("Dosya veya klasör ara") },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    showInstalledApps = false
+                                    if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+                                        openInternalStorage()
+                                    } else {
+                                        root = internalStorage
+                                        current = internalStorage
+                                        showSearch = true
+                                        scope.launch { pagerState.animateScrollToPage(1) }
+                                    }
+                                }) {
+                                    Icon(Icons.Default.ArrowForward, contentDescription = "Dosya ara")
+                                }
+                            },
                             singleLine = true,
                             shape = MaterialTheme.shapes.large
                         )
@@ -384,7 +403,7 @@ private fun FileManagerScreen() {
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text("Yüklü uygulamalar", fontWeight = FontWeight.SemiBold)
-                                    Text("Telefondaki uygulamaları görüntüle", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                    Text("Uygulamaları görüntüle, aç ve kaldır", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                                 }
                                 Icon(Icons.Default.ChevronRight, contentDescription = null)
                             }
