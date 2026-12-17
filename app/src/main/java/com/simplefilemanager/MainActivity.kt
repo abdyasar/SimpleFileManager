@@ -1,6 +1,8 @@
 package com.simplefilemanager
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -13,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +63,15 @@ private fun findFilesRecursively(directory: DocumentFile, query: String): List<D
     }
     walk(directory)
     return results
+}
+
+private fun appIconBitmap(app: ApplicationInfo, pm: PackageManager): Bitmap {
+    val drawable = app.loadIcon(pm)
+    val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bitmap
 }
 
 private fun formatBytes(bytes: Long): String {
@@ -108,6 +121,7 @@ private fun FileManagerScreen() {
     var appCategory by remember { mutableStateOf(0) }
     var showInstalledApps by remember { mutableStateOf(false) }
     var selectedApp by remember { mutableStateOf<ApplicationInfo?>(null) }
+    var backupApp by remember { mutableStateOf<ApplicationInfo?>(null) }
     var hasAllFilesAccess by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
     }
@@ -232,6 +246,28 @@ private fun FileManagerScreen() {
         }
     }
 
+
+    val apkBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+    ) { uri ->
+        val app = backupApp
+        if (uri != null && app != null) {
+            val copied = runCatching {
+                val source = File(app.sourceDir)
+                val output = ctx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Hedef dosya açılamadı")
+                source.inputStream().use { input ->
+                    output.use { out -> input.copyTo(out) }
+                }
+            }.isSuccess
+            android.widget.Toast.makeText(
+                ctx,
+                if (copied) "APK yedeklendi" else "APK yedeklenemedi",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+        backupApp = null
+    }
 
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
@@ -532,11 +568,12 @@ private fun FileManagerScreen() {
                                                     .padding(vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(
-                                                    Icons.Default.Android,
-                                                    contentDescription = null,
-                                                    tint = Blue,
-                                                    modifier = Modifier.size(40.dp)
+                                                Image(
+                                                    bitmap = remember(app.packageName) {
+                                                        appIconBitmap(app, ctx.packageManager).asImageBitmap()
+                                                    },
+                                                    contentDescription = app.loadLabel(ctx.packageManager).toString(),
+                                                    modifier = Modifier.size(48.dp)
                                                 )
                                                 Column(
                                                     Modifier.weight(1f).padding(start = 14.dp)
@@ -705,7 +742,19 @@ private fun FileManagerScreen() {
         }.getOrNull() ?: "Bilinmiyor"
         AlertDialog(
             onDismissRequest = { selectedApp = null },
-            title = { Text(label) },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        bitmap = remember(app.packageName) {
+                            appIconBitmap(app, pm).asImageBitmap()
+                        },
+                        contentDescription = label,
+                        modifier = Modifier.size(42.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(label)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(app.packageName, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
@@ -730,6 +779,35 @@ private fun FileManagerScreen() {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Uygulama bilgileri") }
+                    OutlinedButton(
+                        onClick = {
+                            val marketIntent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=" + app.packageName)
+                            )
+                            val opened = runCatching { ctx.startActivity(marketIntent) }.isSuccess
+                            if (!opened) {
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://play.google.com/store/apps/details?id=" + app.packageName)
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Google Play sayfasını aç") }
+                    OutlinedButton(
+                        onClick = {
+                            backupApp = app
+                            val safeName = label.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                                .ifBlank { app.packageName }
+                            apkBackupLauncher.launch("$safeName.apk")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("APK olarak yedekle") }
                     if (!isSystemApp) {
                         OutlinedButton(
                             onClick = {
