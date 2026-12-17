@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceSt
  var dialog by remember { mutableStateOf(false) }
  var target by remember { mutableStateOf<DocumentFile?>(null) }
  var showSearch by remember { mutableStateOf(false) }
+ fun refresh() { files = current?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name.orEmpty().lowercase() })) ?: emptyList() }
  var hasAllFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
  val internalStorage = remember { DocumentFile.fromFile(Environment.getExternalStorageDirectory()) }
  val accessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -52,7 +53,6 @@ class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceSt
    accessLauncher.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
   } else { root = internalStorage; current = internalStorage; refresh() }
  }
- fun refresh() { files = current?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name.orEmpty().lowercase() })) ?: emptyList() }
  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
   if (uri != null) { runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }; prefs.edit().putString("uri", uri.toString()).apply(); root = DocumentFile.fromTreeUri(ctx, uri); current = root; refresh() }
  }
