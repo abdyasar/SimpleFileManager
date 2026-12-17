@@ -221,7 +221,19 @@ private fun FileManagerScreen() {
                                             }
                                         }
                                         "apps" -> {
-                                            installedApps = ctx.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                                            // Önce cihazdaki tüm paketleri al; görünürlük kısıtlaması olan
+                                            // cihazlarda başlatıcıdaki uygulamaları da listeye ekle.
+                                            val pm = ctx.packageManager
+                                            val allApps = runCatching {
+                                                pm.getInstalledApplications(PackageManager.MATCH_ALL or PackageManager.GET_META_DATA)
+                                            }.getOrDefault(emptyList())
+                                            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                            val launcherApps = runCatching {
+                                                pm.queryIntentActivities(launcherIntent, 0)
+                                                    .mapNotNull { it.activityInfo?.applicationInfo }
+                                            }.getOrDefault(emptyList())
+                                            installedApps = (allApps + launcherApps)
+                                                .distinctBy { it.packageName }
                                             appCategory = 0
                                             showInstalledApps = true
                                             query = ""
