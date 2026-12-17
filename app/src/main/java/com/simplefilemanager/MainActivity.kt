@@ -37,6 +37,17 @@ import java.io.File
 
 private val Blue = Color(0xFF2563EB)
 
+private fun formatBytes(bytes: Long): String {
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = 0
+    while (value >= 1024 && index < units.lastIndex) {
+        value /= 1024
+        index++
+    }
+    return if (index == 0) "${value.toLong()} ${units[index]}" else String.format("%.1f %s", value, units[index])
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -243,75 +254,142 @@ private fun FileManagerScreen() {
                 modifier = Modifier.fillMaxSize().padding(pad)
             ) { page ->
                 if (page == 0) {
+                    val storageRoot = Environment.getExternalStorageDirectory()
+                    val totalBytes = storageRoot.totalSpace.coerceAtLeast(1L)
+                    val freeBytes = storageRoot.freeSpace.coerceAtLeast(0L)
+                    val usedBytes = (totalBytes - freeBytes).coerceAtLeast(0L)
+                    val usedFraction = (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    val categories = listOf(
+                        Triple(Icons.Default.Image, "Resimler", "image"),
+                        Triple(Icons.Default.VideoLibrary, "Videolar", "video"),
+                        Triple(Icons.Default.MusicNote, "Müzik", "audio"),
+                        Triple(Icons.Default.Description, "Belgeler", "document"),
+                        Triple(Icons.Default.Android, "APK'lar", "apk"),
+                        Triple(Icons.Default.Download, "İndirilenler", "downloads")
+                    )
                     Column(
-                        Modifier.fillMaxSize().padding(16.dp),
+                        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Text(
-                            "Hızlı Erişim",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Dosya veya klasör ara") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = MaterialTheme.shapes.large
                         )
-                        val homeItems = listOf(
-                            Triple(Icons.Default.Folder, "Dahili Depolama", "storage"),
-                            Triple(Icons.Default.Download, "İndirilenler", "downloads"),
-                            Triple(Icons.Default.Android, "Programlar", "apps")
-                        )
-                        homeItems.forEach { (icon, label, type) ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    when (type) {
-                                        "storage" -> openInternalStorage()
-                                        "downloads" -> {
-                                            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                                                openInternalStorage()
-                                            } else {
-                                                root = internalStorage
-                                                current = DocumentFile.fromFile(
-                                                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                                                )
-                                                showInstalledApps = false
-                                                query = ""
-                                                refresh()
-                                                scope.launch { pagerState.animateScrollToPage(1) }
-                                            }
-                                        }
-                                        "apps" -> {
-                                            // Önce cihazdaki tüm paketleri al; görünürlük kısıtlaması olan
-                                            // cihazlarda başlatıcıdaki uygulamaları da listeye ekle.
-                                            val pm = ctx.packageManager
-                                            val allApps = runCatching {
-                                                pm.getInstalledApplications(PackageManager.MATCH_ALL or PackageManager.GET_META_DATA)
-                                            }.getOrDefault(emptyList())
-                                            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                                            val launcherApps = runCatching {
-                                                pm.queryIntentActivities(launcherIntent, 0)
-                                                    .mapNotNull { it.activityInfo?.applicationInfo }
-                                            }.getOrDefault(emptyList())
-                                            installedApps = (allApps + launcherApps)
-                                                .distinctBy { it.packageName }
-                                            appCategory = 0
-                                            showInstalledApps = true
-                                            query = ""
-                                            scope.launch { pagerState.animateScrollToPage(1) }
-                                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF172554)),
+                            shape = MaterialTheme.shapes.extraLarge
+                        ) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Storage, contentDescription = null, tint = Color.White)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Dahili depolama", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.weight(1f))
+                                    Text("${(usedFraction * 100).toInt()}% dolu", color = Color.White)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { usedFraction },
+                                    modifier = Modifier.fillMaxWidth().height(9.dp),
+                                    color = Color(0xFF60A5FA),
+                                    trackColor = Color(0xFF334155)
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(formatBytes(usedBytes), color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Kullanılan", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(formatBytes(totalBytes), color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Toplam alan", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
-                            ) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(icon, contentDescription = null, tint = Blue)
-                                    Spacer(Modifier.width(16.dp))
-                                    Text(label, fontWeight = FontWeight.Medium)
-                                    Spacer(Modifier.weight(1f))
-                                    Icon(Icons.Default.ChevronRight, contentDescription = null)
+                                Button(
+                                    onClick = { openInternalStorage() },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF172554))
+                                ) { Text("Dosyalara göz at", fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Kategoriler", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { openInternalStorage() }) { Text("Tüm dosyalar") }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            categories.chunked(3).forEach { rowItems ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    rowItems.forEach { (icon, label, kind) ->
+                                        Card(
+                                            modifier = Modifier.weight(1f).height(94.dp).clickable {
+                                                if (kind == "downloads") {
+                                                    if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) openInternalStorage()
+                                                    else {
+                                                        root = internalStorage
+                                                        current = DocumentFile.fromFile(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+                                                        showInstalledApps = false
+                                                        query = ""
+                                                        scope.launch { pagerState.animateScrollToPage(1) }
+                                                    }
+                                                } else {
+                                                    root = internalStorage
+                                                    current = internalStorage
+                                                    showInstalledApps = false
+                                                    query = when (kind) {
+                                                        "image" -> ".jpg|.jpeg|.png|.webp|.gif"
+                                                        "video" -> ".mp4|.mkv|.mov|.avi"
+                                                        "audio" -> ".mp3|.wav|.m4a|.ogg"
+                                                        "document" -> ".pdf|.doc|.docx|.xls|.xlsx|.txt|.ppt|.pptx"
+                                                        else -> ".apk"
+                                                    }
+                                                    scope.launch { pagerState.animateScrollToPage(1) }
+                                                }
+                                            },
+                                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                                        ) {
+                                            Column(
+                                                Modifier.fillMaxSize().padding(10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(icon, contentDescription = null, tint = Blue, modifier = Modifier.size(28.dp))
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
+                        Text("Hızlı erişim", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                val pm = ctx.packageManager
+                                installedApps = runCatching { pm.getInstalledApplications(PackageManager.MATCH_ALL or PackageManager.GET_META_DATA) }.getOrDefault(emptyList())
+                                appCategory = 0
+                                showInstalledApps = true
+                                scope.launch { pagerState.animateScrollToPage(1) }
+                            },
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Apps, contentDescription = null, tint = Blue, modifier = Modifier.size(30.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Yüklü uygulamalar", fontWeight = FontWeight.SemiBold)
+                                    Text("Telefondaki uygulamaları görüntüle", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null)
+                            }
+                        }
                     }
-                } else {
+                }
                     Column(Modifier.fillMaxSize().padding(16.dp)) {
                         if (showSearch && current != null) {
                             OutlinedTextField(
@@ -458,8 +536,11 @@ private fun FileManagerScreen() {
                                 }
                             }
 
-                            val shown = files.filter {
-                                it.name.orEmpty().contains(query, true)
+                            val shown = files.filter { item ->
+                                val name = item.name.orEmpty().lowercase()
+                                query.split("|").filter { it.isNotBlank() }.let { terms ->
+                                    terms.isEmpty() || terms.any { name.endsWith(it) }
+                                } || (query.isEmpty() && name.isNotEmpty())
                             }
                             if (shown.isEmpty()) {
                                 Box(
