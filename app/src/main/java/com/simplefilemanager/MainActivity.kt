@@ -884,15 +884,60 @@ private fun FileManagerScreen() {
 
     if (showFileActions && selectedFile != null) {
         val file = selectedFile!!
-        val mime = ctx.contentResolver.getType(file.uri) ?: "application/octet-stream"
         val lowerName = file.name.orEmpty().lowercase()
+        val extension = lowerName.substringAfterLast('.', "")
+        val mime = ctx.contentResolver.getType(file.uri) ?: when (extension) {
+            "apk" -> "application/vnd.android.package-archive"
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "mp4" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "wav" -> "audio/wav"
+            "txt", "log" -> "text/plain"
+            "zip" -> "application/zip"
+            else -> "application/octet-stream"
+        }
+        val isApk = extension == "apk"
+        val isImage = mime.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp")
+        val isVideo = mime.startsWith("video/") || extension in setOf("mp4", "mkv", "avi", "mov", "3gp")
+        val isAudio = mime.startsWith("audio/") || extension in setOf("mp3", "m4a", "wav", "ogg", "flac")
+        val isPdf = mime == "application/pdf" || extension == "pdf"
+        val isText = mime.startsWith("text/") || extension in setOf("txt", "log", "csv", "json", "xml")
+        val apkTempFile = if (isApk) runCatching {
+            File(ctx.cacheDir, "apk_preview_${System.currentTimeMillis()}.apk").also { temp ->
+                ctx.contentResolver.openInputStream(file.uri)!!.use { input ->
+                    temp.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }.getOrNull() else null
+        val apkInfo = apkTempFile?.let { temp ->
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    ctx.packageManager.getPackageArchiveInfo(
+                        temp.absolutePath,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    ctx.packageManager.getPackageArchiveInfo(temp.absolutePath, PackageManager.GET_ACTIVITIES)
+                }
+            }.getOrNull()
+        }
+        val apkLabel = apkInfo?.applicationInfo?.loadLabel(ctx.packageManager)?.toString()
+        val apkPackage = apkInfo?.packageName
         val typeHint = when {
-            mime.startsWith("image/") -> "Görsel dosyası"
-            mime.startsWith("video/") -> "Video dosyası"
-            mime.startsWith("audio/") -> "Ses dosyası"
-            mime == "application/pdf" || lowerName.endsWith(".pdf") -> "PDF belgesi"
-            lowerName.endsWith(".apk") -> "Android uygulama paketi"
-            mime.startsWith("text/") -> "Metin belgesi"
+            isApk -> "Android uygulama paketi" + (apkLabel?.let { " • $it" } ?: "")
+            isImage -> "Görsel dosyası"
+            isVideo -> "Video dosyası"
+            isAudio -> "Ses dosyası"
+            isPdf -> "PDF belgesi"
+            isText -> "Metin dosyası"
+            extension == "zip" -> "Sıkıştırılmış ZIP arşivi"
             else -> "Dosya"
         }
         AlertDialog(
@@ -901,18 +946,88 @@ private fun FileManagerScreen() {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(typeHint + " • " + file.length() + " bayt", color = Color.Gray)
-                    Button(
-                        onClick = {
-                            showFileActions = false
-                            runCatching {
-                                val openIntent = Intent(Intent.ACTION_VIEW)
-                                    .setDataAndType(file.uri, mime)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                ctx.startActivity(Intent.createChooser(openIntent, "Bir uygulamayla aç"))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (lowerName.endsWith(".apk")) "Yükleyiciyle aç" else "Aç") }
+                    if (isApk) {
+                        Button(
+                            onClick = {
+                                showFileActions = false
+                                if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                Uri.parse("package:${ctx.packageName}")
+                                            )
+                                        )
+                                    }
+                                    android.widget.Toast.makeText(
+                                        ctx, "Bu uygulama için bilinmeyen uygulama yükleme iznini etkinleştirin.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    runCatching {
+                                        val installIntent = Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(file.uri, "application/vnd.android.package-archive")
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        ctx.startActivity(installIntent)
+                                    }.onFailure {
+                                        android.widget.Toast.makeText(ctx, "APK yükleyicisi açılamadı.", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("APK'yı yükle") }
+                        OutlinedButton(
+                            onClick = {
+                                val searchTerm = apkPackage ?: apkLabel ?: file.name.orEmpty().removeSuffix(".apk")
+                                val marketUri = Uri.parse("market://search?q=" + Uri.encode(searchTerm))
+                                val opened = runCatching {
+                                    ctx.startActivity(Intent(Intent.ACTION_VIEW, marketUri))
+                                }.isSuccess
+                                if (!opened) {
+                                    runCatching {
+                                        ctx.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse("https://play.google.com/store/search?q=" + Uri.encode(searchTerm) + "&c=apps")
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Google Play'de ara") }
+                    } else {
+                        Button(
+                            onClick = {
+                                showFileActions = false
+                                runCatching {
+                                    val openIntent = Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(file.uri, mime)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    ctx.startActivity(Intent.createChooser(openIntent, when {
+                                        isImage -> "Görseli görüntüle"
+                                        isVideo -> "Videoyu oynat"
+                                        isAudio -> "Sesi çal"
+                                        isPdf -> "PDF belgesini aç"
+                                        isText -> "Metni aç"
+                                        else -> "Bir uygulamayla aç"
+                                    }))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(ctx, "Bu dosyayı açabilecek bir uygulama bulunamadı.", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(when {
+                                isImage -> "Görseli görüntüle"
+                                isVideo -> "Videoyu oynat"
+                                isAudio -> "Sesi çal"
+                                isPdf -> "PDF'yi aç"
+                                isText -> "Metni aç"
+                                else -> "Uygun uygulamayla aç"
+                            })
+                        }
+                    }
                     OutlinedButton(
                         onClick = {
                             showFileActions = false
