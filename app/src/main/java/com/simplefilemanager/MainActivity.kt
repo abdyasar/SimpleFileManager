@@ -39,6 +39,27 @@ import java.io.File
 
 private val Blue = Color(0xFF2563EB)
 
+private fun findFilesRecursively(directory: DocumentFile, query: String): List<DocumentFile> {
+    val results = mutableListOf<DocumentFile>()
+    val visited = mutableSetOf<String>()
+    fun walk(folder: DocumentFile) {
+        if (!visited.add(folder.uri.toString())) return
+        val children = runCatching { folder.listFiles().toList() }.getOrDefault(emptyList())
+        for (child in children) {
+            val name = child.name.orEmpty().lowercase()
+            val matches = if (query.contains("|")) {
+                query.split("|").filter { it.isNotBlank() }.any { name.endsWith(it.lowercase()) }
+            } else {
+                name.contains(query.lowercase())
+            }
+            if (matches) results.add(child)
+            if (child.isDirectory) walk(child)
+        }
+    }
+    walk(directory)
+    return results
+}
+
 private fun formatBytes(bytes: Long): String {
     val units = listOf("B", "KB", "MB", "GB", "TB")
     var value = bytes.toDouble()
@@ -571,10 +592,13 @@ private fun FileManagerScreen() {
                                 }
                             }
 
-                            val shown = files.filter { item ->
-                                val name = item.name.orEmpty().lowercase()
-                                if (query.contains("|")) query.split("|").any { term -> name.endsWith(term) }
-                                else name.contains(query.lowercase())
+                            val shown = remember(root, query, files) {
+                                if (query.isBlank()) files
+                                else root?.let { findFilesRecursively(it, query) } ?: files.filter { item ->
+                                    val name = item.name.orEmpty().lowercase()
+                                    if (query.contains("|")) query.split("|").any { term -> name.endsWith(term) }
+                                    else name.contains(query.lowercase())
+                                }
                             }
                             if (shown.isEmpty()) {
                                 Box(
