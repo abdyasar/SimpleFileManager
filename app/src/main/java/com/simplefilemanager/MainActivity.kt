@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -59,6 +60,10 @@ private fun FileManagerScreen() {
     var newName by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<DocumentFile?>(null) }
+    var selectedFile by remember { mutableStateOf<DocumentFile?>(null) }
+    var showFileActions by remember { mutableStateOf(false) }
+    var showFileMenu by remember { mutableStateOf(false) }
+    var transferMode by remember { mutableStateOf<String?>(null) }
     var showSearch by remember { mutableStateOf(false) }
     var installedApps by remember { mutableStateOf(emptyList<ApplicationInfo>()) }
     var appCategory by remember { mutableStateOf(0) }
@@ -77,6 +82,45 @@ private fun FileManagerScreen() {
         files = current?.listFiles()?.sortedWith(
             compareBy<DocumentFile>({ !it.isDirectory }, { it.name.orEmpty().lowercase() })
         ) ?: emptyList()
+    }
+
+    fun performTransfer(source: DocumentFile, destination: DocumentFile, move: Boolean): Boolean {
+        fun uniqueName(parent: DocumentFile, original: String, isDirectory: Boolean): String {
+            if (parent.findFile(original) == null) return original
+            val dot = original.lastIndexOf('.')
+            val base = if (!isDirectory && dot > 0) original.substring(0, dot) else original
+            val extension = if (!isDirectory && dot > 0) original.substring(dot) else ""
+            var index = 1
+            var candidate: String
+            do {
+                candidate = "$" + "{base} ($" + "{index}$" + "extension}"
+                index++
+            } while (parent.findFile(candidate) != null)
+            return candidate
+        }
+
+        fun copyRecursively(item: DocumentFile, parent: DocumentFile): Boolean {
+            val name = uniqueName(parent, item.name ?: "Dosya", item.isDirectory)
+            if (item.isDirectory) {
+                val newDir = parent.createDirectory(name) ?: return false
+                return item.listFiles().all { child -> copyRecursively(child, newDir) }
+            }
+            val mime = ctx.contentResolver.getType(item.uri) ?: "application/octet-stream"
+            val newFile = parent.createFile(mime, name) ?: return false
+            return try {
+                val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
+                val output = ctx.contentResolver.openOutputStream(newFile.uri) ?: return false
+                input.use { sourceStream -> output.use { targetStream -> sourceStream.copyTo(targetStream) } }
+                true
+            } catch (_: Exception) {
+                newFile.delete()
+                false
+            }
+        }
+
+        val success = copyRecursively(source, destination)
+        if (success && move) source.delete()
+        return success
     }
 
     val accessLauncher = rememberLauncherForActivityResult(
@@ -125,6 +169,25 @@ private fun FileManagerScreen() {
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
         }
+    }
+
+    val transferPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val source = selectedFile
+        val mode = transferMode
+        if (uri != null && source != null && mode != null) {
+            runCatching {
+                ctx.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                val destination = DocumentFile.fromTreeUri(ctx, uri)
+                if (destination != null) performTransfer(source, destination, mode == "move")
+            }
+            refresh()
+        }
+        transferMode = null
     }
 
     LaunchedEffect(current) { refresh() }
@@ -416,7 +479,24 @@ private fun FileManagerScreen() {
                                 LazyColumn {
                                     items(shown) { f ->
                                         Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            Modifier.fillMaxWidth()
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (f.isDirectory) {
+                                                            current = f
+                                                            showInstalledApps = false
+                                                            query = ""
+                                                        } else {
+                                                            selectedFile = f
+                                                            showFileActions = true
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        selectedFile = f
+                                                        showFileMenu = true
+                                                    }
+                                                )
+                                                .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
@@ -426,28 +506,7 @@ private fun FileManagerScreen() {
                                                 tint = Blue,
                                                 modifier = Modifier.size(34.dp)
                                             )
-                                            Column(
-                                                Modifier.weight(1f).clickable {
-                                                    if (f.isDirectory) {
-                                                        current = f
-                                                        showInstalledApps = false
-                                                        query = ""
-                                                    } else {
-                                                        runCatching {
-                                                            val mimeType =
-                                                                ctx.contentResolver.getType(f.uri) ?: "*/*"
-                                                            ctx.startActivity(
-                                                                Intent.createChooser(
-                                                                    Intent(Intent.ACTION_VIEW)
-                                                                        .setDataAndType(f.uri, mimeType)
-                                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                                                    f.name
-                                                                )
-                                                            )
-                                                        }
-                                                    }
-                                                }.padding(10.dp)
-                                            ) {
+                                            Column(Modifier.weight(1f).padding(10.dp)) {
                                                 Text(f.name ?: "Unnamed")
                                                 Text(
                                                     if (f.isDirectory) stringResource(R.string.folder)
@@ -455,34 +514,11 @@ private fun FileManagerScreen() {
                                                     color = Color.Gray
                                                 )
                                             }
-                                            var expanded by remember { mutableStateOf(false) }
-                                            Box {
-                                                IconButton(onClick = { expanded = true }) {
-                                                    Icon(Icons.Default.MoreVert, contentDescription = "Diğer")
-                                                }
-                                                DropdownMenu(
-                                                    expanded = expanded,
-                                                    onDismissRequest = { expanded = false }
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = { Text(stringResource(R.string.rename)) },
-                                                        onClick = {
-                                                            expanded = false
-                                                            target = f
-                                                            newName = f.name.orEmpty()
-                                                            dialog = true
-                                                        }
-                                                    )
-                                                    DropdownMenuItem(
-                                                        text = { Text(stringResource(R.string.delete)) },
-                                                        onClick = {
-                                                            expanded = false
-                                                            f.delete()
-                                                            refresh()
-                                                        }
-                                                    )
-                                                }
-                                            }
+                                            Icon(
+                                                Icons.Default.MoreVert,
+                                                contentDescription = "Basılı tutarak seçenekler",
+                                                tint = Color.Gray
+                                            )
                                         }
                                         HorizontalDivider()
                                     }
@@ -493,6 +529,106 @@ private fun FileManagerScreen() {
                 }
             }
         }
+    }
+
+    if (showFileActions && selectedFile != null) {
+        val file = selectedFile!!
+        val mime = ctx.contentResolver.getType(file.uri) ?: "application/octet-stream"
+        val lowerName = file.name.orEmpty().lowercase()
+        val typeHint = when {
+            mime.startsWith("image/") -> "Görsel dosyası"
+            mime.startsWith("video/") -> "Video dosyası"
+            mime.startsWith("audio/") -> "Ses dosyası"
+            mime == "application/pdf" || lowerName.endsWith(".pdf") -> "PDF belgesi"
+            lowerName.endsWith(".apk") -> "Android uygulama paketi"
+            mime.startsWith("text/") -> "Metin belgesi"
+            else -> "Dosya"
+        }
+        AlertDialog(
+            onDismissRequest = { showFileActions = false },
+            title = { Text(file.name ?: "Dosya") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(typeHint + " • " + file.length() + " bayt", color = Color.Gray)
+                    Button(
+                        onClick = {
+                            showFileActions = false
+                            runCatching {
+                                val openIntent = Intent(Intent.ACTION_VIEW)
+                                    .setDataAndType(file.uri, mime)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                ctx.startActivity(Intent.createChooser(openIntent, "Bir uygulamayla aç"))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (lowerName.endsWith(".apk")) "Yükleyiciyle aç" else "Aç") }
+                    OutlinedButton(
+                        onClick = {
+                            showFileActions = false
+                            runCatching {
+                                val share = Intent(Intent.ACTION_SEND)
+                                    .setType(mime)
+                                    .putExtra(Intent.EXTRA_STREAM, file.uri)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                ctx.startActivity(Intent.createChooser(share, "Dosyayı paylaş"))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Paylaş") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFileActions = false }) { Text("Kapat") }
+            }
+        )
+    }
+
+    if (showFileMenu && selectedFile != null) {
+        val file = selectedFile!!
+        AlertDialog(
+            onDismissRequest = { showFileMenu = false },
+            title = { Text(file.name ?: "Öğe seçenekleri") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showFileMenu = false
+                            transferMode = "copy"
+                            transferPicker.launch(null)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Kopyala") }
+                    TextButton(
+                        onClick = {
+                            showFileMenu = false
+                            transferMode = "move"
+                            transferPicker.launch(null)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Taşı") }
+                    TextButton(
+                        onClick = {
+                            showFileMenu = false
+                            target = file
+                            newName = file.name.orEmpty()
+                            dialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Yeniden adlandır") }
+                    TextButton(
+                        onClick = {
+                            showFileMenu = false
+                            file.delete()
+                            refresh()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFileMenu = false }) { Text("Vazgeç") }
+            }
+        )
     }
 
     if (dialog) {
