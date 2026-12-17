@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -217,6 +218,46 @@ private fun FileManagerScreen() {
         }
     }
 
+
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
+
+    BackHandler {
+        when {
+            selectedApp != null -> selectedApp = null
+            showDestinationPicker -> {
+                showDestinationPicker = false
+                transferMode = null
+            }
+            showFileActions -> showFileActions = false
+            showFileMenu -> showFileMenu = false
+            dialog -> dialog = false
+            pagerState.currentPage == 1 && showInstalledApps -> {
+                showInstalledApps = false
+                query = ""
+                scope.launch { pagerState.animateScrollToPage(0) }
+            }
+            pagerState.currentPage == 1 && current != null &&
+                current?.uri != root?.uri &&
+                current?.uri != internalStorage.uri -> {
+                current = current?.parentFile ?: root
+                query = ""
+                showSearch = false
+            }
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressTime < 2000L) {
+                    (ctx as? ComponentActivity)?.finish()
+                } else {
+                    lastBackPressTime = now
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Çıkmak için geri tuşuna tekrar basın",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
 
     LaunchedEffect(current) { refresh() }
 
