@@ -1,1 +1,1 @@
-Trigger Android APK build via GitHub Actions.
+Rebuild after Kotlin source syntax fix: 6b6a6bd34291646a0a861520b376a4c621dfe7a3
