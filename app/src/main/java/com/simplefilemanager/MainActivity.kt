@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.launch
+import java.io.File
 
 private val Blue = Color(0xFF2563EB)
 
@@ -65,6 +66,8 @@ private fun FileManagerScreen() {
     var showFileActions by remember { mutableStateOf(false) }
     var showFileMenu by remember { mutableStateOf(false) }
     var transferMode by remember { mutableStateOf<String?>(null) }
+    var showDestinationPicker by remember { mutableStateOf(false) }
+    var destinationDir by remember { mutableStateOf(Environment.getExternalStorageDirectory()) }
     var showSearch by remember { mutableStateOf(false) }
     var installedApps by remember { mutableStateOf(emptyList<ApplicationInfo>()) }
     var appCategory by remember { mutableStateOf(0) }
@@ -85,42 +88,39 @@ private fun FileManagerScreen() {
         ) ?: emptyList()
     }
 
-    fun performTransfer(source: DocumentFile, destination: DocumentFile, move: Boolean): Boolean {
-        fun uniqueName(parent: DocumentFile, original: String, isDirectory: Boolean): String {
-            if (parent.findFile(original) == null) return original
+    fun performTransfer(source: File, destination: File, move: Boolean): Boolean {
+        fun uniqueName(parent: File, original: String, isDirectory: Boolean): String {
+            if (!File(parent, original).exists()) return original
             val dot = original.lastIndexOf('.')
             val base = if (!isDirectory && dot > 0) original.substring(0, dot) else original
             val extension = if (!isDirectory && dot > 0) original.substring(dot) else ""
             var index = 1
             var candidate: String
             do {
-                candidate = base + " (" + index + ")" + extension
+                candidate = "$base ($index)$extension"
                 index++
-            } while (parent.findFile(candidate) != null)
+            } while (File(parent, candidate).exists())
             return candidate
         }
-
-        fun copyRecursively(item: DocumentFile, parent: DocumentFile): Boolean {
-            val name = uniqueName(parent, item.name ?: "Dosya", item.isDirectory)
-            if (item.isDirectory) {
-                val newDir = parent.createDirectory(name) ?: return false
-                return item.listFiles().all { child -> copyRecursively(child, newDir) }
-            }
-            val mime = ctx.contentResolver.getType(item.uri) ?: "application/octet-stream"
-            val newFile = parent.createFile(mime, name) ?: return false
+        fun copyRecursively(item: File, parent: File): Boolean {
+            val target = File(parent, uniqueName(parent, item.name, item.isDirectory))
             return try {
-                val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
-                val output = ctx.contentResolver.openOutputStream(newFile.uri) ?: return false
-                input.use { sourceStream -> output.use { targetStream -> sourceStream.copyTo(targetStream) } }
-                true
+                if (item.isDirectory) {
+                    if (!target.mkdir()) return false
+                    item.listFiles()?.all { child -> copyRecursively(child, target) } ?: false
+                } else {
+                    item.copyTo(target, overwrite = false)
+                    true
+                }
             } catch (_: Exception) {
-                newFile.delete()
+                target.deleteRecursively()
                 false
             }
         }
-
+        if (!source.exists() || !destination.isDirectory || source == destination ||
+            destination.toPath().startsWith(source.toPath())) return false
         val success = copyRecursively(source, destination)
-        if (success && move) source.delete()
+        if (success && move) source.deleteRecursively()
         return success
     }
 
@@ -172,24 +172,6 @@ private fun FileManagerScreen() {
         }
     }
 
-    val transferPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        val source = selectedFile
-        val mode = transferMode
-        if (uri != null && source != null && mode != null) {
-            runCatching {
-                ctx.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-                val destination = DocumentFile.fromTreeUri(ctx, uri)
-                if (destination != null) performTransfer(source, destination, mode == "move")
-            }
-            refresh()
-        }
-        transferMode = null
-    }
 
     LaunchedEffect(current) { refresh() }
 
@@ -532,6 +514,62 @@ private fun FileManagerScreen() {
         }
     }
 
+
+    if (showDestinationPicker) {
+        val dirs = destinationDir.listFiles()?.filter { it.isDirectory && it.canRead() }
+            ?.sortedBy { it.name.lowercase() } ?: emptyList()
+        AlertDialog(
+            onDismissRequest = { showDestinationPicker = false; transferMode = null },
+            title = { Text(if (transferMode == "move") "Taşınacak hedef klasör" else "Kopyalama hedef klasörü") },
+            text = {
+                Column {
+                    Text(destinationDir.absolutePath, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = { destinationDir.parentFile?.let { destinationDir = it } },
+                            enabled = destinationDir.parentFile != null
+                        ) { Text("Üst klasör") }
+                        TextButton(
+                            onClick = {
+                                val source = selectedFile?.uri?.path?.let(::File)
+                                val mode = transferMode
+                                if (source != null && mode != null) {
+                                    val ok = performTransfer(source, destinationDir, mode == "move")
+                                    if (ok) refresh()
+                                }
+                                showDestinationPicker = false
+                                transferMode = null
+                            }
+                        ) { Text("Bu klasörü seç") }
+                    }
+                    HorizontalDivider()
+                    if (dirs.isEmpty()) {
+                        Text("Alt klasör bulunamadı.", modifier = Modifier.padding(12.dp))
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                            items(dirs) { dir ->
+                                TextButton(
+                                    onClick = { destinationDir = dir },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Folder, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(dir.name, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Default.ChevronRight, contentDescription = null)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDestinationPicker = false; transferMode = null }) {
+                    Text("İptal")
+                }
+            }
+        )
+    }
+
     if (showFileActions && selectedFile != null) {
         val file = selectedFile!!
         val mime = ctx.contentResolver.getType(file.uri) ?: "application/octet-stream"
@@ -595,7 +633,8 @@ private fun FileManagerScreen() {
                         onClick = {
                             showFileMenu = false
                             transferMode = "copy"
-                            transferPicker.launch(null)
+                            destinationDir = current?.uri?.path?.let(::File) ?: Environment.getExternalStorageDirectory()
+                            showDestinationPicker = true
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Kopyala") }
@@ -603,7 +642,8 @@ private fun FileManagerScreen() {
                         onClick = {
                             showFileMenu = false
                             transferMode = "move"
-                            transferPicker.launch(null)
+                            destinationDir = current?.uri?.path?.let(::File) ?: Environment.getExternalStorageDirectory()
+                            showDestinationPicker = true
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Taşı") }
