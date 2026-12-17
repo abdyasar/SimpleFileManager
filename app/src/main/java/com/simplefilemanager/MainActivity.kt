@@ -83,6 +83,7 @@ private fun FileManagerScreen() {
     var installedApps by remember { mutableStateOf(emptyList<ApplicationInfo>()) }
     var appCategory by remember { mutableStateOf(0) }
     var showInstalledApps by remember { mutableStateOf(false) }
+    var selectedApp by remember { mutableStateOf<ApplicationInfo?>(null) }
     var hasAllFilesAccess by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
     }
@@ -405,11 +406,26 @@ private fun FileManagerScreen() {
                         if (showInstalledApps) {
                             Column(Modifier.fillMaxSize()) {
                                 Text(
-                                    "Telefona Kurulu Uygulamalar",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    "Uygulama Yöneticisi",
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(bottom = 12.dp)
+                                    modifier = Modifier.padding(bottom = 4.dp)
                                 )
+                                Text(
+                                    "Yüklü uygulamaları yönetin",
+                                    color = Color.Gray,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(bottom = 10.dp)
+                                )
+                                OutlinedTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("Uygulama ara") },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    singleLine = true
+                                )
+                                Spacer(Modifier.height(10.dp))
                                 TabRow(selectedTabIndex = appCategory) {
                                     Tab(
                                         selected = appCategory == 0,
@@ -427,7 +443,13 @@ private fun FileManagerScreen() {
                                         ApplicationInfo.FLAG_SYSTEM or
                                             ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
                                     ) != 0
-                                    if (appCategory == 1) isSystem else !isSystem
+                                    val matchesCategory = if (appCategory == 1) isSystem else !isSystem
+                                    val label = app.loadLabel(ctx.packageManager).toString()
+                                    matchesCategory && (
+                                        query.isBlank() ||
+                                            label.contains(query, ignoreCase = true) ||
+                                            app.packageName.contains(query, ignoreCase = true)
+                                        )
                                 }.sortedBy { it.loadLabel(ctx.packageManager).toString().lowercase() }
 
                                 if (visibleApps.isEmpty()) {
@@ -442,13 +464,7 @@ private fun FileManagerScreen() {
                                         items(visibleApps, key = { it.packageName }) { app ->
                                             Row(
                                                 Modifier.fillMaxWidth()
-                                                    .clickable {
-                                                        val launchIntent = ctx.packageManager
-                                                            .getLaunchIntentForPackage(app.packageName)
-                                                        if (launchIntent != null) {
-                                                            runCatching { ctx.startActivity(launchIntent) }
-                                                        }
-                                                    }
+                                                    .clickable { selectedApp = app }
                                                     .padding(vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -605,6 +621,67 @@ private fun FileManagerScreen() {
     }
 
 
+    if (selectedApp != null) {
+        val app = selectedApp!!
+        val pm = ctx.packageManager
+        val label = app.loadLabel(pm).toString()
+        val isSystemApp = app.flags and (
+            ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        ) != 0
+        val versionName = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0)).versionName
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(app.packageName, 0).versionName
+            }
+        }.getOrNull() ?: "Bilinmiyor"
+        AlertDialog(
+            onDismissRequest = { selectedApp = null },
+            title = { Text(label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(app.packageName, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    Text("Sürüm: $versionName")
+                    Text(if (isSystemApp) "Sistem uygulaması" else "Kullanıcı uygulaması")
+                    Text("APK boyutu: " + formatBytes(runCatching { File(app.sourceDir).length() }.getOrDefault(0L)))
+                    Button(
+                        onClick = {
+                            pm.getLaunchIntentForPackage(app.packageName)?.let { intent ->
+                                runCatching { ctx.startActivity(intent) }
+                            }
+                            selectedApp = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Uygulamayı aç") }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(Uri.parse("package:" + app.packageName))
+                            runCatching { ctx.startActivity(intent) }
+                            selectedApp = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Uygulama bilgileri") }
+                    if (!isSystemApp) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_DELETE)
+                                    .setData(Uri.parse("package:" + app.packageName))
+                                runCatching { ctx.startActivity(intent) }
+                                selectedApp = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) { Text("Uygulamayı kaldır") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedApp = null }) { Text("Kapat") }
+            }
+        )
+    }
     if (showDestinationPicker) {
         val dirs = destinationDir.listFiles()?.filter { it.isDirectory && it.canRead() }
             ?.sortedBy { it.name.lowercase() } ?: emptyList()
