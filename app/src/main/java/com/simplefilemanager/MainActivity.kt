@@ -14,6 +14,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun FileManagerScreen() {
     val ctx = LocalContext.current
@@ -93,7 +94,7 @@ private fun FileManagerScreen() {
             var index = 1
             var candidate: String
             do {
-                candidate = "$" + "{base} ($" + "{index}$" + "extension}"
+                candidate = base + " (" + index + ")" + extension
                 index++
             } while (parent.findFile(candidate) != null)
             return candidate
