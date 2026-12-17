@@ -1,6 +1,7 @@
 package com.simplefilemanager
 
 import android.content.Intent
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.content.pm.ApplicationInfo
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.core.content.FileProvider
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +45,12 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 private val Blue = Color(0xFF2563EB)
+
+private fun shareableUri(context: android.content.Context, uri: Uri): Uri {
+    if (uri.scheme != "file") return uri
+    val path = uri.path ?: throw IllegalArgumentException("Dosya yolu okunamadı")
+    return FileProvider.getUriForFile(context, context.packageName + ".fileprovider", File(path))
+}
 
 private fun findFilesRecursively(directory: DocumentFile, query: String): List<DocumentFile> {
     val results = mutableListOf<DocumentFile>()
@@ -971,9 +979,14 @@ private fun FileManagerScreen() {
                                     ).show()
                                 } else {
                                     runCatching {
+                                        val installUri = shareableUri(ctx, file.uri)
                                         val installIntent = Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(file.uri, "application/vnd.android.package-archive")
+                                            .setDataAndType(installUri, "application/vnd.android.package-archive")
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            .setClipData(ClipData.newRawUri(file.name, installUri))
+                                        if (installIntent.resolveActivity(ctx.packageManager) == null) {
+                                            throw IllegalStateException("Android paket yükleyicisi bulunamadı")
+                                        }
                                         ctx.startActivity(installIntent)
                                     }.onFailure {
                                         android.widget.Toast.makeText(ctx, "APK yükleyicisi açılamadı.", android.widget.Toast.LENGTH_LONG).show()
@@ -1007,9 +1020,14 @@ private fun FileManagerScreen() {
                             onClick = {
                                 showFileActions = false
                                 runCatching {
+                                    val openUri = shareableUri(ctx, file.uri)
                                     val openIntent = Intent(Intent.ACTION_VIEW)
-                                        .setDataAndType(file.uri, mime)
+                                        .setDataAndType(openUri, mime)
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        .setClipData(ClipData.newRawUri(file.name, openUri))
+                                    if (openIntent.resolveActivity(ctx.packageManager) == null) {
+                                        throw IllegalStateException("Bu dosya türünü açabilen yüklü uygulama yok")
+                                    }
                                     ctx.startActivity(Intent.createChooser(openIntent, when {
                                         isImage -> "Görseli görüntüle"
                                         isVideo -> "Videoyu oynat"
