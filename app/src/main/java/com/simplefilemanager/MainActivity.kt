@@ -389,7 +389,7 @@ private fun FileManagerScreen() {
                             }
                         }
                     }
-                }
+                } else {
                     Column(Modifier.fillMaxSize().padding(16.dp)) {
                         if (showSearch && current != null) {
                             OutlinedTextField(
@@ -538,9 +538,8 @@ private fun FileManagerScreen() {
 
                             val shown = files.filter { item ->
                                 val name = item.name.orEmpty().lowercase()
-                                query.split("|").filter { it.isNotBlank() }.let { terms ->
-                                    terms.isEmpty() || terms.any { name.endsWith(it) }
-                                } || (query.isEmpty() && name.isNotEmpty())
+                                if (query.contains("|")) query.split("|").any { term -> name.endsWith(term) }
+                                else name.contains(query.lowercase())
                             }
                             if (shown.isEmpty()) {
                                 Box(
