@@ -391,8 +391,7 @@ private fun FileManagerScreen() {
                             }
 
                             val shown = files.filter {
-                                (!showOnlyApk || (!it.isDirectory && it.name.orEmpty().endsWith(".apk", true))) &&
-                                    it.name.orEmpty().contains(query, true)
+                                it.name.orEmpty().contains(query, true)
                             }
                             if (shown.isEmpty()) {
                                 Box(
