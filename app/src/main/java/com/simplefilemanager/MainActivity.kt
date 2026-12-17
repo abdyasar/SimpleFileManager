@@ -204,17 +204,31 @@ private fun FileManagerScreen() {
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                ctx.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            prefs.edit().putString("uri", uri.toString()).apply()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val permissionGranted = runCatching {
+                ctx.contentResolver.takePersistableUriPermission(uri, flags)
+                ctx.contentResolver.persistedUriPermissions.any {
+                    it.uri == uri && it.isReadPermission && it.isWritePermission
+                }
+            }.getOrDefault(false)
+            prefs.edit()
+                .putString("uri", uri.toString())
+                .putBoolean("external_storage_permission", permissionGranted)
+                .apply()
             root = DocumentFile.fromTreeUri(ctx, uri)
             current = root
+            showInstalledApps = false
+            showSearch = false
+            query = ""
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
+            if (!permissionGranted) {
+                android.widget.Toast.makeText(
+                    ctx,
+                    "Depolama seçildi; kalıcı yazma izni doğrulanamadı. Gerekirse klasörü yeniden seçin.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -282,7 +296,7 @@ private fun FileManagerScreen() {
                                 }
                             }
                             IconButton(onClick = { picker.launch(null) }) {
-                                Icon(Icons.Default.FolderOpen, contentDescription = "Klasör seç")
+                                Icon(Icons.Default.Usb, contentDescription = "SD kart veya USB depolama seç")
                             }
                         }
                     )
@@ -296,7 +310,7 @@ private fun FileManagerScreen() {
                         Tab(
                             selected = pagerState.currentPage == 1,
                             onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                            text = { Text("Dahili Depolama") },
+                            text = { Text(if (root?.uri == internalStorage.uri) "Dahili Depolama" else "Depolama") },
                             icon = { Icon(Icons.Default.Folder, contentDescription = null) }
                         )
                     }
@@ -399,6 +413,23 @@ private fun FileManagerScreen() {
                                         else "Tüm dosyalara erişim izni ver"
                                     , fontWeight = FontWeight.Bold)
                                 }
+                            }
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { picker.launch(null) },
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Usb, contentDescription = null, tint = Blue, modifier = Modifier.size(30.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("SD kart / USB OTG", fontWeight = FontWeight.SemiBold)
+                                    Text("Harici depolamayı bağla ve kalıcı erişim izni ver", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(Icons.Default.ChevronRight, contentDescription = null)
                             }
                         }
                         Text("Hızlı erişim", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
