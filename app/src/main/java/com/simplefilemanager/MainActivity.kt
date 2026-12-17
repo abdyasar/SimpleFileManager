@@ -283,14 +283,6 @@ private fun FileManagerScreen() {
                     val freeBytes = storageRoot.freeSpace.coerceAtLeast(0L)
                     val usedBytes = (totalBytes - freeBytes).coerceAtLeast(0L)
                     val usedFraction = (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                    val categories = listOf(
-                        Triple(Icons.Default.Image, "Resimler", "image"),
-                        Triple(Icons.Default.VideoLibrary, "Videolar", "video"),
-                        Triple(Icons.Default.MusicNote, "Müzik", "audio"),
-                        Triple(Icons.Default.Description, "Belgeler", "document"),
-                        Triple(Icons.Default.Android, "APK'lar", "apk"),
-                        Triple(Icons.Default.Download, "İndirilenler", "downloads")
-                    )
                     Column(
                         Modifier.fillMaxSize()
                             .verticalScroll(rememberScrollState())
@@ -350,61 +342,21 @@ private fun FileManagerScreen() {
                                         Text("Toplam alan", color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
+                                Text(
+                                    if (hasAllFilesAccess) "Tüm dosyalara erişim izni etkin"
+                                    else "Tüm klasörleri ve dosyaları görebilmek için izin yöneticisinden kalıcı erişim izni verin.",
+                                    color = Color(0xFFCBD5E1),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                                 Button(
                                     onClick = { openInternalStorage() },
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF172554))
-                                ) { Text("Dosyalara göz at", fontWeight = FontWeight.Bold) }
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Kategoriler", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { openInternalStorage() }) { Text("Tüm dosyalar") }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            categories.chunked(3).forEach { rowItems ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    rowItems.forEach { (icon, label, kind) ->
-                                        Card(
-                                            modifier = Modifier.weight(1f).height(94.dp).clickable {
-                                                if (kind == "downloads") {
-                                                    if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) openInternalStorage()
-                                                    else {
-                                                        root = internalStorage
-                                                        current = DocumentFile.fromFile(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
-                                                        showInstalledApps = false
-                                                        query = ""
-                                                        scope.launch { pagerState.animateScrollToPage(1) }
-                                                    }
-                                                } else {
-                                                    root = internalStorage
-                                                    current = internalStorage
-                                                    showInstalledApps = false
-                                                    query = when (kind) {
-                                                        "image" -> ".jpg|.jpeg|.png|.webp|.gif"
-                                                        "video" -> ".mp4|.mkv|.mov|.avi"
-                                                        "audio" -> ".mp3|.wav|.m4a|.ogg"
-                                                        "document" -> ".pdf|.doc|.docx|.xls|.xlsx|.txt|.ppt|.pptx"
-                                                        else -> ".apk"
-                                                    }
-                                                    scope.launch { pagerState.animateScrollToPage(1) }
-                                                }
-                                            },
-                                            colors = CardDefaults.cardColors(containerColor = Color.White)
-                                        ) {
-                                            Column(
-                                                Modifier.fillMaxSize().padding(10.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(icon, contentDescription = null, tint = Blue, modifier = Modifier.size(28.dp))
-                                                Spacer(Modifier.height(6.dp))
-                                                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    }
-                                    repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                ) {
+                                    Text(
+                                        if (hasAllFilesAccess) "Dosyalara göz at"
+                                        else "Tüm dosyalara erişim izni ver"
+                                    , fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
