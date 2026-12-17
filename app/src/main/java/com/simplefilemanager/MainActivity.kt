@@ -2,6 +2,9 @@ package com.simplefilemanager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,6 +41,17 @@ class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceSt
  var dialog by remember { mutableStateOf(false) }
  var target by remember { mutableStateOf<DocumentFile?>(null) }
  var showSearch by remember { mutableStateOf(false) }
+ var hasAllFilesAccess by remember { mutableStateOf(Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) }
+ val internalStorage = remember { DocumentFile.fromFile(Environment.getExternalStorageDirectory()) }
+ val accessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+  hasAllFilesAccess = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+  if (hasAllFilesAccess) { root = internalStorage; current = internalStorage; refresh() }
+ }
+ fun openInternalStorage() {
+  if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+   accessLauncher.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+  } else { root = internalStorage; current = internalStorage; refresh() }
+ }
  fun refresh() { files = current?.listFiles()?.sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name.orEmpty().lowercase() })) ?: emptyList() }
  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
   if (uri != null) { runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }; prefs.edit().putString("uri", uri.toString()).apply(); root = DocumentFile.fromTreeUri(ctx, uri); current = root; refresh() }
@@ -50,7 +64,7 @@ class MainActivity : ComponentActivity() { override fun onCreate(savedInstanceSt
   ) { pad -> Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
    if (showSearch && current != null) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(stringResource(R.string.search_hint)) }, singleLine = true)
    if (current == null) {
-    Card(colors = CardDefaults.cardColors(containerColor = Blue), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp)) { Text(stringResource(R.string.storage), color = Color.White, style = MaterialTheme.typography.titleLarge); Text(stringResource(R.string.select_folder_hint), color = Color.White); Spacer(Modifier.height(12.dp)); Button(onClick = { picker.launch(null) }) { Text(stringResource(R.string.choose_folder)) } } }
+    Card(colors = CardDefaults.cardColors(containerColor = Blue), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(20.dp)) { Text(stringResource(R.string.storage), color = Color.White, style = MaterialTheme.typography.titleLarge); Text(stringResource(R.string.select_folder_hint), color = Color.White); Spacer(Modifier.height(12.dp)); Button(onClick = { openInternalStorage() }) { Text("Dahili depolamayı aç") }; Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = { picker.launch(null) }) { Text(stringResource(R.string.choose_folder)) }; Spacer(Modifier.height(8.dp)); Text(if (hasAllFilesAccess) "Tüm dosyalara erişim açık" else "Dahili depolamanın tamamı için tüm dosyalara erişim izni gerekir", color = Color.White) } }
     Spacer(Modifier.height(24.dp)); Text(stringResource(R.string.categories), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     listOf(R.string.images, R.string.videos, R.string.audio, R.string.documents, R.string.downloads, R.string.apk).forEach { Text(stringResource(it), Modifier.fillMaxWidth().clickable { picker.launch(null) }.padding(14.dp)) }
    } else {
