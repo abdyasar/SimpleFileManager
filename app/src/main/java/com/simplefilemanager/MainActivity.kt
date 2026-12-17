@@ -88,7 +88,7 @@ private fun FileManagerScreen() {
         ) ?: emptyList()
     }
 
-    fun performTransfer(source: File, destination: File, move: Boolean): Boolean {
+    fun performTransfer(source: DocumentFile, destination: File, move: Boolean): Boolean {
         fun uniqueName(parent: File, original: String, isDirectory: Boolean): String {
             if (!File(parent, original).exists()) return original
             val dot = original.lastIndexOf('.')
@@ -102,14 +102,21 @@ private fun FileManagerScreen() {
             } while (File(parent, candidate).exists())
             return candidate
         }
-        fun copyRecursively(item: File, parent: File): Boolean {
-            val target = File(parent, uniqueName(parent, item.name, item.isDirectory))
+
+        fun copyRecursively(item: DocumentFile, parent: File): Boolean {
+            val target = File(parent, uniqueName(parent, item.name ?: "Dosya", item.isDirectory))
             return try {
                 if (item.isDirectory) {
                     if (!target.mkdir()) return false
-                    item.listFiles()?.all { child -> copyRecursively(child, target) } ?: false
+                    val children = item.listFiles()
+                    children.all { child -> copyRecursively(child, target) }
                 } else {
-                    item.copyTo(target, overwrite = false)
+                    val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
+                    input.use { sourceStream ->
+                        target.outputStream().use { targetStream ->
+                            sourceStream.copyTo(targetStream)
+                        }
+                    }
                     true
                 }
             } catch (_: Exception) {
@@ -117,10 +124,13 @@ private fun FileManagerScreen() {
                 false
             }
         }
-        if (!source.exists() || !destination.isDirectory || source == destination ||
-            destination.toPath().startsWith(source.toPath())) return false
+
+        if (!destination.exists() || !destination.isDirectory || !destination.canWrite()) return false
+        val sourcePath = source.uri.takeIf { it.scheme == "file" }?.path?.let(::File)
+        if (sourcePath != null && (sourcePath == destination ||
+                destination.absolutePath.startsWith(sourcePath.absolutePath.trimEnd('/') + "/"))) return false
         val success = copyRecursively(source, destination)
-        if (success && move) source.deleteRecursively()
+        if (success && move) source.delete()
         return success
     }
 
@@ -531,7 +541,7 @@ private fun FileManagerScreen() {
                         ) { Text("Üst klasör") }
                         TextButton(
                             onClick = {
-                                val source = selectedFile?.uri?.path?.let(::File)
+                                val source = selectedFile
                                 val mode = transferMode
                                 if (source != null && mode != null) {
                                     val ok = performTransfer(source, destinationDir, mode == "move")
@@ -633,7 +643,7 @@ private fun FileManagerScreen() {
                         onClick = {
                             showFileMenu = false
                             transferMode = "copy"
-                            destinationDir = current?.uri?.path?.let(::File) ?: Environment.getExternalStorageDirectory()
+                            destinationDir = Environment.getExternalStorageDirectory()
                             showDestinationPicker = true
                         },
                         modifier = Modifier.fillMaxWidth()
