@@ -195,25 +195,45 @@ private fun FileManagerScreen() {
     val accessLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        hasAllFilesAccess = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+        hasAllFilesAccess = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
         if (hasAllFilesAccess) {
             root = internalStorage
             current = internalStorage
             showInstalledApps = false
+            showSearch = false
             refresh()
             scope.launch { pagerState.animateScrollToPage(1) }
+        } else {
+            android.widget.Toast.makeText(
+                ctx,
+                "Tüm dosyalara erişim izni verilmedi. Ayarlarda bu uygulama için izni etkinleştirin.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 
     fun openInternalStorage() {
-        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            accessLauncher.launch(
-                Intent(
-                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:${ctx.packageName}")
-                )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            val appSettings = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${ctx.packageName}")
             )
+            val generalSettings = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            try {
+                accessLauncher.launch(appSettings)
+            } catch (_: Exception) {
+                try {
+                    accessLauncher.launch(generalSettings)
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Tüm dosyalara erişim ayarı açılamadı. Ayarlar > Uygulamalar > Özel uygulama erişimi > Tüm dosyalara erişim bölümünden uygulamaya izin verin.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         } else {
+            hasAllFilesAccess = true
             root = internalStorage
             current = internalStorage
             showInstalledApps = false
