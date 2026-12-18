@@ -983,7 +983,7 @@ private fun FileManagerScreen() {
                                         val installIntent = Intent(Intent.ACTION_VIEW)
                                             .setDataAndType(installUri, "application/vnd.android.package-archive")
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            .setClipData(ClipData.newRawUri(file.name, installUri))
+                                        installIntent.clipData = ClipData.newRawUri(file.name, installUri)
                                         if (installIntent.resolveActivity(ctx.packageManager) == null) {
                                             throw IllegalStateException("Android paket yükleyicisi bulunamadı")
                                         }
@@ -1024,7 +1024,7 @@ private fun FileManagerScreen() {
                                     val openIntent = Intent(Intent.ACTION_VIEW)
                                         .setDataAndType(openUri, mime)
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        .setClipData(ClipData.newRawUri(file.name, openUri))
+                                    openIntent.clipData = ClipData.newRawUri(file.name, openUri)
                                     if (openIntent.resolveActivity(ctx.packageManager) == null) {
                                         throw IllegalStateException("Bu dosya türünü açabilen yüklü uygulama yok")
                                     }
