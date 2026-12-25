@@ -131,6 +131,10 @@ private fun FileManagerScreen() {
     var showDestinationPicker by remember { mutableStateOf(false) }
     var destinationDir by remember { mutableStateOf(Environment.getExternalStorageDirectory()) }
     var showSearch by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var fileSort by remember { mutableStateOf("name") }
+    var appSort by remember { mutableStateOf("name") }
+    var sortAscending by remember { mutableStateOf(true) }
     var installedApps by remember { mutableStateOf(emptyList<ApplicationInfo>()) }
     var appCategory by remember { mutableStateOf(0) }
     var showInstalledApps by remember { mutableStateOf(false) }
@@ -395,12 +399,44 @@ private fun FileManagerScreen() {
                             )
                         },
                         actions = {
-                            if (pagerState.currentPage == 1 && current != null) {
+                            if (pagerState.currentPage == 1 && current != null && !showInstalledApps) {
                                 IconButton(onClick = {
                                     showSearch = !showSearch
                                     query = ""
                                 }) {
                                     Icon(Icons.Default.Search, contentDescription = "Ara")
+                                }
+                            }
+                            if (pagerState.currentPage == 1 && (current != null || showInstalledApps)) {
+                                IconButton(onClick = { showSortMenu = true }) {
+                                    Icon(Icons.Default.Sort, contentDescription = "Sıralama")
+                                }
+                                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                    val options = if (showInstalledApps) listOf(
+                                        "name" to "Ada göre",
+                                        "install" to "Yükleme tarihine göre",
+                                        "update" to "Güncelleme tarihine göre",
+                                        "package" to "Paket adına göre"
+                                    ) else listOf(
+                                        "name" to "Ada göre",
+                                        "modified" to "Değiştirme tarihine göre",
+                                        "size" to "Boyuta göre",
+                                        "type" to "Dosya türüne göre"
+                                    )
+                                    options.forEach { (key, label) ->
+                                        DropdownMenuItem(
+                                            text = { Text((if ((if (showInstalledApps) appSort else fileSort) == key) "✓ " else "") + label) },
+                                            onClick = {
+                                                if (showInstalledApps) appSort = key else fileSort = key
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(if (sortAscending) "Artan sıralama" else "Azalan sıralama") },
+                                        onClick = { sortAscending = !sortAscending; showSortMenu = false }
+                                    )
                                 }
                             }
                             IconButton(onClick = { openExternalStoragePicker() }) {
@@ -621,8 +657,20 @@ private fun FileManagerScreen() {
                                         query.isBlank() ||
                                             label.contains(query, ignoreCase = true) ||
                                             app.packageName.contains(query, ignoreCase = true)
-                                        )
-                                }.sortedBy { it.loadLabel(ctx.packageManager).toString().lowercase() }
+                                    )
+                                }.let { filtered ->
+                                    val sorted = when (appSort) {
+                                        "install" -> filtered.sortedBy { app ->
+                                            runCatching { ctx.packageManager.getPackageInfo(app.packageName, 0).firstInstallTime }.getOrDefault(0L)
+                                        }
+                                        "update" -> filtered.sortedBy { app ->
+                                            runCatching { ctx.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+                                        }
+                                        "package" -> filtered.sortedBy { it.packageName.lowercase() }
+                                        else -> filtered.sortedBy { it.loadLabel(ctx.packageManager).toString().lowercase() }
+                                    }
+                                    if (sortAscending) sorted else sorted.reversed()
+                                }
 
                                 if (visibleApps.isEmpty()) {
                                     Box(
@@ -725,13 +773,21 @@ private fun FileManagerScreen() {
                                 }
                             }
 
-                            val shown = remember(root, query, files) {
-                                if (query.isBlank()) files
+                            val shown = remember(root, query, files, fileSort, sortAscending) {
+                                val filtered = if (query.isBlank()) files
                                 else root?.let { findFilesRecursively(it, query) } ?: files.filter { item ->
                                     val name = item.name.orEmpty().lowercase()
                                     if (query.contains("|")) query.split("|").any { term -> name.endsWith(term) }
                                     else name.contains(query.lowercase())
                                 }
+                                val sorted = when (fileSort) {
+                                    "modified" -> filtered.sortedBy { it.lastModified() }
+                                    "size" -> filtered.sortedBy { it.length() }
+                                    "type" -> filtered.sortedBy { it.name.orEmpty().substringAfterLast('.', "").lowercase() }
+                                    else -> filtered.sortedBy { it.name.orEmpty().lowercase() }
+                                }
+                                val directoriesFirst = sorted.sortedBy { if (it.isDirectory) 0 else 1 }
+                                if (sortAscending) directoriesFirst else directoriesFirst.asReversed()
                             }
                             if (shown.isEmpty()) {
                                 Box(
