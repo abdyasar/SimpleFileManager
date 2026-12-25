@@ -826,7 +826,7 @@ private fun FileManagerScreen() {
                                         android.widget.Toast.makeText(ctx, "Seçilenler kopyalandı. Hedef klasörde Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
                                     }) { Icon(Icons.Default.ContentCopy, contentDescription = "Seçilenleri kopyala") }
                                     IconButton(onClick = {
-                                        pendingTransferItems = shown.filter { it.uri.toString() in selectedFiles }
+                                        pendingTransferItems = files.filter { it.uri.toString() in selectedFiles }
                                         pendingTransferMode = "cut"
                                         selectedFiles = emptySet()
                                         android.widget.Toast.makeText(ctx, "Seçilenler kesildi. Hedef klasörde Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
