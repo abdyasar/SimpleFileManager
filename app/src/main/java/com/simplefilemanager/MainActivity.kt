@@ -46,6 +46,15 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.launch
 import java.io.File
 
+private data class TabNavigationState(
+    val current: DocumentFile?,
+    val root: DocumentFile,
+    val showInstalledApps: Boolean = false,
+    val showSearch: Boolean = false,
+    val query: String = "",
+    val appCategory: Int = 0
+)
+
 private val Blue = Color(0xFF2563EB)
 
 private fun shareableUri(context: android.content.Context, uri: Uri): Uri {
@@ -146,6 +155,37 @@ private fun FileManagerScreen() {
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
+    var activeTab by remember { mutableIntStateOf(0) }
+    var tab0State by remember {
+        mutableStateOf(TabNavigationState(null, savedExternalTree ?: internalStorage))
+    }
+    var tab1State by remember {
+        mutableStateOf(TabNavigationState(internalStorage, internalStorage))
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        val nextTab = pagerState.currentPage
+        if (nextTab != activeTab) {
+            val outgoing = TabNavigationState(
+                current = current,
+                root = root,
+                showInstalledApps = showInstalledApps,
+                showSearch = showSearch,
+                query = query,
+                appCategory = appCategory
+            )
+            if (activeTab == 0) tab0State = outgoing else tab1State = outgoing
+
+            val incoming = if (nextTab == 0) tab0State else tab1State
+            current = incoming.current
+            root = incoming.root
+            showInstalledApps = incoming.showInstalledApps
+            showSearch = incoming.showSearch
+            query = incoming.query
+            appCategory = incoming.appCategory
+            activeTab = nextTab
+        }
+    }
 
     fun refresh() {
         files = current?.listFiles()?.sortedWith(
