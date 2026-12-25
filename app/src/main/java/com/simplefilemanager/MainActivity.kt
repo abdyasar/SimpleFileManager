@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +104,45 @@ private fun formatBytes(bytes: Long): String {
         index++
     }
     return if (index == 0) "${value.toLong()} ${units[index]}" else String.format("%.1f %s", value, units[index])
+}
+
+
+@Composable
+private fun FileTypeIcon(file: DocumentFile, modifier: Modifier = Modifier) {
+    val extension = file.name.orEmpty().substringAfterLast('.', "").lowercase()
+    val (glyph, accent) = when {
+        file.isDirectory -> Icons.Default.Folder to Color(0xFFF59E0B)
+        extension == "apk" -> Icons.Default.Android to Color(0xFF16A34A)
+        extension == "pdf" -> Icons.Default.PictureAsPdf to Color(0xFFDC2626)
+        extension in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic") ->
+            Icons.Default.Image to Color(0xFF0D9488)
+        extension in setOf("mp4", "mkv", "avi", "mov", "3gp", "webm") ->
+            Icons.Default.Movie to Color(0xFF7C3AED)
+        extension in setOf("mp3", "m4a", "wav", "ogg", "flac", "aac") ->
+            Icons.Default.AudioFile to Color(0xFFDB2777)
+        extension in setOf("zip", "rar", "7z", "tar", "gz", "bz2") ->
+            Icons.Default.FolderZip to Color(0xFFB45309)
+        extension in setOf("doc", "docx", "odt", "rtf") ->
+            Icons.Default.Description to Color(0xFF2563EB)
+        extension in setOf("xls", "xlsx", "csv", "ods") ->
+            Icons.Default.TableChart to Color(0xFF15803D)
+        extension in setOf("ppt", "pptx", "odp") ->
+            Icons.Default.Slideshow to Color(0xFFEA580C)
+        extension in setOf("txt", "log", "md") ->
+            Icons.Default.Article to Color(0xFF64748B)
+        extension in setOf("kt", "java", "js", "ts", "html", "css", "xml", "json", "py", "c", "cpp", "h", " gradle", "sql") ->
+            Icons.Default.Code to Color(0xFF0891B2)
+        else -> Icons.Default.InsertDriveFile to Color(0xFF64748B)
+    }
+    Surface(
+        modifier = modifier.size(42.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = accent.copy(alpha = 0.12f)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(glyph, contentDescription = extension.ifBlank { "Dosya" }, tint = accent, modifier = Modifier.size(25.dp))
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -883,13 +924,7 @@ private fun FileManagerScreen() {
                                                 .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                if (f.isDirectory) Icons.Default.Folder
-                                                else Icons.Default.InsertDriveFile,
-                                                contentDescription = null,
-                                                tint = Blue,
-                                                modifier = Modifier.size(34.dp)
-                                            )
+                                            FileTypeIcon(f)
                                             Column(Modifier.weight(1f).padding(10.dp)) {
                                                 Text(f.name ?: "Unnamed")
                                                 Text(
