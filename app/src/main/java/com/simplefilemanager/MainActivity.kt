@@ -218,7 +218,7 @@ private fun FileManagerScreen() {
             showInstalledApps = false
             showSearch = false
             refresh()
-            scope.launch { pagerState.animateScrollToPage(1) }
+            Unit
         } else {
             android.widget.Toast.makeText(
                 ctx,
@@ -357,12 +357,12 @@ private fun FileManagerScreen() {
             showFileActions -> showFileActions = false
             showFileMenu -> showFileMenu = false
             dialog -> dialog = false
-            pagerState.currentPage == 1 && showInstalledApps -> {
+            showInstalledApps -> {
                 showInstalledApps = false
                 query = ""
                 scope.launch { pagerState.animateScrollToPage(0) }
             }
-            pagerState.currentPage == 1 && current != null &&
+            current != null &&
                 current?.uri != root?.uri &&
                 current?.uri != internalStorage.uri -> {
                 current = current?.parentFile ?: root
@@ -399,7 +399,7 @@ private fun FileManagerScreen() {
                             )
                         },
                         actions = {
-                            if (pagerState.currentPage == 1 && current != null && !showInstalledApps) {
+                            if (current != null && !showInstalledApps) {
                                 IconButton(onClick = {
                                     showSearch = !showSearch
                                     query = ""
@@ -407,7 +407,7 @@ private fun FileManagerScreen() {
                                     Icon(Icons.Default.Search, contentDescription = "Ara")
                                 }
                             }
-                            if (pagerState.currentPage == 1 && (current != null || showInstalledApps)) {
+                            if (current != null || showInstalledApps) {
                                 IconButton(onClick = { showSortMenu = true }) {
                                     Icon(Icons.Default.Sort, contentDescription = "Sıralama")
                                 }
@@ -461,7 +461,7 @@ private fun FileManagerScreen() {
                 }
             },
             floatingActionButton = {
-                if (pagerState.currentPage == 1 && current != null) {
+                if (current != null && !showInstalledApps) {
                     FloatingActionButton(onClick = {
                         target = null
                         newName = ""
@@ -476,7 +476,7 @@ private fun FileManagerScreen() {
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().padding(pad)
             ) { page ->
-                if (page == 0) {
+                if (current == null && !showInstalledApps) {
                     val storageRoot = Environment.getExternalStorageDirectory()
                     val totalBytes = storageRoot.totalSpace.coerceAtLeast(1L)
                     val freeBytes = storageRoot.freeSpace.coerceAtLeast(0L)
