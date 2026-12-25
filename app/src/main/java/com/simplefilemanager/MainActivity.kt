@@ -198,56 +198,35 @@ private fun FileManagerScreen() {
         ) ?: emptyList()
     }
 
-    fun performTransfer(source: DocumentFile, destination: File, move: Boolean): Boolean {
-        fun uniqueName(parent: File, original: String, isDirectory: Boolean): String {
-            if (!File(parent, original).exists()) return original
+    fun performTransfer(source: DocumentFile, destination: DocumentFile, move: Boolean): Boolean {
+        fun uniqueName(parent: DocumentFile, original: String, isDirectory: Boolean): String {
+            val existing = parent.listFiles().mapNotNull { it.name }.toSet()
+            if (original !in existing) return original
             val dot = original.lastIndexOf('.')
             val base = if (!isDirectory && dot > 0) original.substring(0, dot) else original
             val extension = if (!isDirectory && dot > 0) original.substring(dot) else ""
             var index = 1
             var candidate: String
-            do {
-                candidate = "$base ($index)$extension"
-                index++
-            } while (File(parent, candidate).exists())
+            do { candidate = "$base ($index)$extension"; index++ } while (candidate in existing)
             return candidate
         }
-
-        fun copyRecursively(item: DocumentFile, parent: File): Boolean {
-            val target = File(parent, uniqueName(parent, item.name ?: "Dosya", item.isDirectory))
+        fun copyRecursively(item: DocumentFile, parent: DocumentFile): Boolean {
             return try {
+                val name = uniqueName(parent, item.name ?: "Dosya", item.isDirectory)
                 if (item.isDirectory) {
-                    if (!target.mkdir()) return false
-                    val children = item.listFiles()
-                    children.all { child -> copyRecursively(child, target) }
+                    val target = parent.createDirectory(name) ?: return false
+                    item.listFiles().all { child -> copyRecursively(child, target) }
                 } else {
-                    val sourcePath = item.uri.takeIf { it.scheme == "file" }?.path
-                    if (sourcePath != null) {
-                        File(sourcePath).inputStream().use { sourceStream ->
-                            target.outputStream().use { targetStream ->
-                                sourceStream.copyTo(targetStream)
-                            }
-                        }
-                    } else {
-                        val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
-                        input.use { sourceStream ->
-                            target.outputStream().use { targetStream ->
-                                sourceStream.copyTo(targetStream)
-                            }
-                        }
-                    }
+                    val mime = ctx.contentResolver.getType(item.uri) ?: "application/octet-stream"
+                    val target = parent.createFile(mime, name) ?: return false
+                    val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
+                    val output = ctx.contentResolver.openOutputStream(target.uri) ?: return false
+                    input.use { sourceStream -> output.use { targetStream -> sourceStream.copyTo(targetStream) } }
                     true
                 }
-            } catch (_: Exception) {
-                target.deleteRecursively()
-                false
-            }
+            } catch (_: Exception) { false }
         }
-
-        if (!destination.exists() || !destination.isDirectory || !destination.canWrite()) return false
-        val sourcePath = source.uri.takeIf { it.scheme == "file" }?.path?.let(::File)
-        if (sourcePath != null && (sourcePath == destination ||
-                destination.absolutePath.startsWith(sourcePath.absolutePath.trimEnd('/') + "/"))) return false
+        if (!destination.isDirectory || !destination.canWrite() || source.uri == destination.uri) return false
         val success = copyRecursively(source, destination)
         if (success && move) source.delete()
         return success
@@ -839,7 +818,7 @@ private fun FileManagerScreen() {
                                     TextButton(onClick = {
                                         val sources = pendingTransferItems.ifEmpty { listOfNotNull(pendingTransferFile) }
                                         val mode = pendingTransferMode
-                                        val destination = current?.uri?.path?.let(::File)
+                                        val destination = current
                                         val success = sources.isNotEmpty() && mode != null && destination != null &&
                                             sources.all { performTransfer(it, destination, mode == "cut") }
                                         if (success) {
@@ -1093,7 +1072,7 @@ private fun FileManagerScreen() {
                                 val source = selectedFile
                                 val mode = transferMode
                                 if (source != null && mode != null) {
-                                    val ok = performTransfer(source, destinationDir, mode == "move")
+                                    val ok = performTransfer(source, DocumentFile.fromFile(destinationDir), mode == "move")
                                     if (ok) refresh()
                                 }
                                 showDestinationPicker = false
