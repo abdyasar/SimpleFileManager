@@ -331,19 +331,15 @@ private fun FileManagerScreen() {
     }
 
     fun openExternalStoragePicker() {
-        val volumeIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                ctx.getSystemService(StorageManager::class.java).storageVolumes.firstOrNull {
-                    it.isRemovable && it.state == Environment.MEDIA_MOUNTED
-                }?.createOpenDocumentTreeIntent()
-            }.getOrNull()
-        } else null
-        val intent = volumeIntent ?: Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        intent.addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-        )
+        // Use the standard Storage Access Framework picker. Some device-specific
+        // StorageVolume intents open a USB volume but return an unusable tree root.
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
         externalPickerLauncher.launch(intent)
     }
 
