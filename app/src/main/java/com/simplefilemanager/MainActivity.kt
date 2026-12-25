@@ -134,6 +134,8 @@ private fun FileManagerScreen() {
     var dialog by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<DocumentFile?>(null) }
     var selectedFile by remember { mutableStateOf<DocumentFile?>(null) }
+    var pendingTransferFile by remember { mutableStateOf<DocumentFile?>(null) }
+    var pendingTransferMode by remember { mutableStateOf<String?>(null) }
     var showFileActions by remember { mutableStateOf(false) }
     var showFileMenu by remember { mutableStateOf(false) }
     var transferMode by remember { mutableStateOf<String?>(null) }
@@ -815,6 +817,27 @@ private fun FileManagerScreen() {
                                     fontWeight = FontWeight.Bold
                                 )
                                 Spacer(Modifier.weight(1f))
+                                if (pendingTransferFile != null) {
+                                    TextButton(onClick = {
+                                        val source = pendingTransferFile
+                                        val mode = pendingTransferMode
+                                        val destination = current?.uri?.path?.let(::File)
+                                        val success = source != null && mode != null && destination != null &&
+                                            performTransfer(source, destination, mode == "cut")
+                                        if (success) {
+                                            pendingTransferFile = null
+                                            pendingTransferMode = null
+                                            refresh()
+                                            android.widget.Toast.makeText(ctx, "İşlem tamamlandı", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            android.widget.Toast.makeText(ctx, "Yapıştırma başarısız. Hedef klasör yazılabilir olmayabilir.", android.widget.Toast.LENGTH_LONG).show()
+                                        }
+                                    }) {
+                                        Icon(Icons.Default.ContentPaste, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Yapıştır")
+                                    }
+                                }
                                 IconButton(onClick = { refresh() }) {
                                     Icon(Icons.Default.Refresh, contentDescription = "Yenile")
                                 }
@@ -1249,22 +1272,22 @@ private fun FileManagerScreen() {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
                         onClick = {
+                            pendingTransferFile = file
+                            pendingTransferMode = "copy"
                             showFileMenu = false
-                            transferMode = "copy"
-                            destinationDir = Environment.getExternalStorageDirectory()
-                            showDestinationPicker = true
+                            android.widget.Toast.makeText(ctx, "Kopyalandı. Hedef klasöre gidip Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Kopyala") }
                     TextButton(
                         onClick = {
+                            pendingTransferFile = file
+                            pendingTransferMode = "cut"
                             showFileMenu = false
-                            transferMode = "move"
-                            destinationDir = current?.uri?.path?.let(::File) ?: Environment.getExternalStorageDirectory()
-                            showDestinationPicker = true
+                            android.widget.Toast.makeText(ctx, "Kesildi. Hedef klasöre gidip Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Taşı") }
+                    ) { Text("Kes") }
                     TextButton(
                         onClick = {
                             showFileMenu = false
