@@ -818,9 +818,9 @@ private fun FileManagerScreen() {
                                 if (selectedFiles.isNotEmpty()) {
                                     Text("${selectedFiles.size} seçildi", fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = { selectedFiles = shown.map { it.uri.toString() }.toSet() }) { Text("Tümünü seç") }
+                                    TextButton(onClick = { selectedFiles = files.map { it.uri.toString() }.toSet() }) { Text("Tümünü seç") }
                                     IconButton(onClick = {
-                                        pendingTransferItems = shown.filter { it.uri.toString() in selectedFiles }
+                                        pendingTransferItems = files.filter { it.uri.toString() in selectedFiles }
                                         pendingTransferMode = "copy"
                                         selectedFiles = emptySet()
                                         android.widget.Toast.makeText(ctx, "Seçilenler kopyalandı. Hedef klasörde Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
