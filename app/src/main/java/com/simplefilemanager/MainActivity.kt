@@ -136,6 +136,9 @@ private fun FileManagerScreen() {
     var selectedFile by remember { mutableStateOf<DocumentFile?>(null) }
     var pendingTransferFile by remember { mutableStateOf<DocumentFile?>(null) }
     var pendingTransferMode by remember { mutableStateOf<String?>(null) }
+    var pendingTransferItems by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
     var showFileActions by remember { mutableStateOf(false) }
     var showFileMenu by remember { mutableStateOf(false) }
     var transferMode by remember { mutableStateOf<String?>(null) }
@@ -396,6 +399,7 @@ private fun FileManagerScreen() {
                 showDestinationPicker = false
                 transferMode = null
             }
+            selectedFiles.isNotEmpty() -> selectedFiles = emptySet()
             showFileActions -> showFileActions = false
             showFileMenu -> showFileMenu = false
             dialog -> dialog = false
@@ -811,21 +815,38 @@ private fun FileManagerScreen() {
                                         Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
                                     }
                                 }
-                                Text(
-                                    current?.name ?: "Dahili Depolama",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(Modifier.weight(1f))
-                                if (pendingTransferFile != null) {
+                                if (selectedFiles.isNotEmpty()) {
+                                    Text("${selectedFiles.size} seçildi", fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(onClick = { selectedFiles = shown.map { it.uri.toString() }.toSet() }) { Text("Tümünü seç") }
+                                    IconButton(onClick = {
+                                        pendingTransferItems = shown.filter { it.uri.toString() in selectedFiles }
+                                        pendingTransferMode = "copy"
+                                        selectedFiles = emptySet()
+                                        android.widget.Toast.makeText(ctx, "Seçilenler kopyalandı. Hedef klasörde Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }) { Icon(Icons.Default.ContentCopy, contentDescription = "Seçilenleri kopyala") }
+                                    IconButton(onClick = {
+                                        pendingTransferItems = shown.filter { it.uri.toString() in selectedFiles }
+                                        pendingTransferMode = "cut"
+                                        selectedFiles = emptySet()
+                                        android.widget.Toast.makeText(ctx, "Seçilenler kesildi. Hedef klasörde Yapıştır'a basın.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }) { Icon(Icons.Default.ContentCut, contentDescription = "Seçilenleri kes") }
+                                    IconButton(onClick = { showBulkDeleteConfirm = true }) { Icon(Icons.Default.Delete, contentDescription = "Seçilenleri sil", tint = MaterialTheme.colorScheme.error) }
+                                    IconButton(onClick = { selectedFiles = emptySet() }) { Icon(Icons.Default.Close, contentDescription = "Seçimi iptal et") }
+                                } else {
+                                    Text(current?.name ?: "Dahili Depolama", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                if (pendingTransferFile != null || pendingTransferItems.isNotEmpty()) {
                                     TextButton(onClick = {
-                                        val source = pendingTransferFile
+                                        val sources = pendingTransferItems.ifEmpty { listOfNotNull(pendingTransferFile) }
                                         val mode = pendingTransferMode
                                         val destination = current?.uri?.path?.let(::File)
-                                        val success = source != null && mode != null && destination != null &&
-                                            performTransfer(source, destination, mode == "cut")
+                                        val success = sources.isNotEmpty() && mode != null && destination != null &&
+                                            sources.all { performTransfer(it, destination, mode == "cut") }
                                         if (success) {
                                             pendingTransferFile = null
+                                            pendingTransferItems = emptyList()
                                             pendingTransferMode = null
                                             refresh()
                                             android.widget.Toast.makeText(ctx, "İşlem tamamlandı", android.widget.Toast.LENGTH_SHORT).show()
@@ -873,7 +894,9 @@ private fun FileManagerScreen() {
                                             Modifier.fillMaxWidth()
                                                 .combinedClickable(
                                                     onClick = {
-                                                        if (f.isDirectory) {
+                                                        if (selectedFiles.isNotEmpty()) {
+                                                            selectedFiles = if (f.uri.toString() in selectedFiles) selectedFiles - f.uri.toString() else selectedFiles + f.uri.toString()
+                                                        } else if (f.isDirectory) {
                                                             current = f
                                                             showInstalledApps = false
                                                             query = ""
@@ -882,14 +905,14 @@ private fun FileManagerScreen() {
                                                             showFileActions = true
                                                         }
                                                     },
-                                                    onLongClick = {
-                                                        selectedFile = f
-                                                        showFileMenu = true
-                                                    }
+                                                    onLongClick = { selectedFiles = setOf(f.uri.toString()) }
                                                 )
                                                 .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            Checkbox(checked = f.uri.toString() in selectedFiles, onCheckedChange = { checked ->
+                                                selectedFiles = if (checked) selectedFiles + f.uri.toString() else selectedFiles - f.uri.toString()
+                                            })
                                             Icon(
                                                 if (f.isDirectory) Icons.Default.Folder
                                                 else Icons.Default.InsertDriveFile,
@@ -922,6 +945,25 @@ private fun FileManagerScreen() {
         }
     }
 
+
+    if (showBulkDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("Seçilen öğeler silinsin mi?") },
+            text = { Text("${selectedFiles.size} dosya/klasör kalıcı olarak silinecek.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val targets = files.filter { it.uri.toString() in selectedFiles }
+                    val deleted = targets.count { it.delete() }
+                    selectedFiles = emptySet()
+                    showBulkDeleteConfirm = false
+                    refresh()
+                    android.widget.Toast.makeText(ctx, "$deleted öğe silindi", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Sil", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("İptal") } }
+        )
+    }
 
     if (selectedApp != null) {
         val app = selectedApp!!
