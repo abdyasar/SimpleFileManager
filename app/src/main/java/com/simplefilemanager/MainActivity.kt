@@ -281,13 +281,16 @@ private fun FileManagerScreen() {
                     .putString("uri", uri.toString())
                     .putBoolean("external_storage_permission", permissionGranted)
                     .apply()
-                root = DocumentFile.fromTreeUri(ctx, uri)
-                current = root
-                showInstalledApps = false
-                showSearch = false
-                query = ""
-                refresh()
-                scope.launch { pagerState.animateScrollToPage(1) }
+                val externalRoot = DocumentFile.fromTreeUri(ctx, uri)
+                if (externalRoot != null) {
+                    root = externalRoot
+                    current = externalRoot
+                    showInstalledApps = false
+                    showSearch = false
+                    query = ""
+                    refresh()
+                    scope.launch { pagerState.animateScrollToPage(1) }
+                }
                 if (!permissionGranted) {
                     android.widget.Toast.makeText(
                         ctx,
