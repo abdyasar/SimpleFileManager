@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.core.content.FileProvider
@@ -105,13 +107,17 @@ class MainActivity : ComponentActivity() {
 private fun FileManagerScreen() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("fm", 0) }
-    var root by remember {
-        mutableStateOf(
-            prefs.getString("uri", null)?.let(Uri::parse)?.let {
-                DocumentFile.fromTreeUri(ctx, it)
-            }
-        )
+    val internalStorage = remember {
+        DocumentFile.fromFile(Environment.getExternalStorageDirectory())
     }
+    fun isPrimaryStorageTree(uri: Uri): Boolean = runCatching {
+        DocumentsContract.getTreeDocumentId(uri).startsWith("primary:", ignoreCase = true)
+    }.getOrDefault(false)
+    val savedExternalTree = remember {
+        prefs.getString("uri", null)?.let(Uri::parse)?.takeUnless(::isPrimaryStorageTree)
+            ?.let { DocumentFile.fromTreeUri(ctx, it) }
+    }
+    var root by remember { mutableStateOf(savedExternalTree ?: internalStorage) }
     var current by remember { mutableStateOf(root) }
     var files by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var query by remember { mutableStateOf("") }
@@ -136,9 +142,6 @@ private fun FileManagerScreen() {
 
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
-    val internalStorage = remember {
-        DocumentFile.fromFile(Environment.getExternalStorageDirectory())
-    }
 
     fun refresh() {
         files = current?.listFiles()?.sortedWith(
@@ -169,10 +172,19 @@ private fun FileManagerScreen() {
                     val children = item.listFiles()
                     children.all { child -> copyRecursively(child, target) }
                 } else {
-                    val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
-                    input.use { sourceStream ->
-                        target.outputStream().use { targetStream ->
-                            sourceStream.copyTo(targetStream)
+                    val sourcePath = item.uri.takeIf { it.scheme == "file" }?.path
+                    if (sourcePath != null) {
+                        File(sourcePath).inputStream().use { sourceStream ->
+                            target.outputStream().use { targetStream ->
+                                sourceStream.copyTo(targetStream)
+                            }
+                        }
+                    } else {
+                        val input = ctx.contentResolver.openInputStream(item.uri) ?: return false
+                        input.use { sourceStream ->
+                            target.outputStream().use { targetStream ->
+                                sourceStream.copyTo(targetStream)
+                            }
                         }
                     }
                     true
@@ -242,38 +254,67 @@ private fun FileManagerScreen() {
         }
     }
 
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            val permissionGranted = runCatching {
-                ctx.contentResolver.takePersistableUriPermission(uri, flags)
-                ctx.contentResolver.persistedUriPermissions.any {
-                    it.uri == uri && it.isReadPermission && it.isWritePermission
-                }
-            }.getOrDefault(false)
-            prefs.edit()
-                .putString("uri", uri.toString())
-                .putBoolean("external_storage_permission", permissionGranted)
-                .apply()
-            root = DocumentFile.fromTreeUri(ctx, uri)
-            current = root
-            showInstalledApps = false
-            showSearch = false
-            query = ""
-            refresh()
-            scope.launch { pagerState.animateScrollToPage(1) }
-            if (!permissionGranted) {
+    val externalPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null) {
+            if (isPrimaryStorageTree(uri)) {
+                root = internalStorage
+                current = internalStorage
+                prefs.edit().remove("uri").putBoolean("external_storage_permission", false).apply()
                 android.widget.Toast.makeText(
                     ctx,
-                    "Depolama seçildi; kalıcı yazma izni doğrulanamadı. Gerekirse klasörü yeniden seçin.",
+                    "Dahili depolama doğrudan açılır. SD kart veya USB depolama seçin.",
                     android.widget.Toast.LENGTH_LONG
                 ).show()
+            } else {
+                val grantFlags = (result.data?.flags ?: 0) and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val permissionGranted = runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(uri, grantFlags)
+                    ctx.contentResolver.persistedUriPermissions.any {
+                        it.uri == uri && it.isReadPermission && it.isWritePermission
+                    }
+                }.getOrDefault(false)
+                prefs.edit()
+                    .putString("uri", uri.toString())
+                    .putBoolean("external_storage_permission", permissionGranted)
+                    .apply()
+                root = DocumentFile.fromTreeUri(ctx, uri)
+                current = root
+                showInstalledApps = false
+                showSearch = false
+                query = ""
+                refresh()
+                scope.launch { pagerState.animateScrollToPage(1) }
+                if (!permissionGranted) {
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Harici depolama için kalıcı erişim izni doğrulanamadı.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
 
+    fun openExternalStoragePicker() {
+        val volumeIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                ctx.getSystemService(StorageManager::class.java).storageVolumes.firstOrNull {
+                    it.isRemovable && it.state == Environment.MEDIA_MOUNTED
+                }?.createOpenDocumentTreeIntent()
+            }.getOrNull()
+        } else null
+        val intent = volumeIntent ?: Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
+        externalPickerLauncher.launch(intent)
+    }
 
     val apkBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
@@ -359,7 +400,7 @@ private fun FileManagerScreen() {
                                     Icon(Icons.Default.Search, contentDescription = "Ara")
                                 }
                             }
-                            IconButton(onClick = { picker.launch(null) }) {
+                            IconButton(onClick = { openExternalStoragePicker() }) {
                                 Icon(Icons.Default.Usb, contentDescription = "SD kart veya USB depolama seç")
                             }
                         }
@@ -480,7 +521,7 @@ private fun FileManagerScreen() {
                             }
                         }
                         Card(
-                            modifier = Modifier.fillMaxWidth().clickable { picker.launch(null) },
+                            modifier = Modifier.fillMaxWidth().clickable { openExternalStoragePicker() },
                             colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
                             Row(
@@ -647,7 +688,7 @@ private fun FileManagerScreen() {
                                         Text("Dahili depolamayı aç")
                                     }
                                     Spacer(Modifier.height(8.dp))
-                                    OutlinedButton(onClick = { picker.launch(null) }) {
+                                    OutlinedButton(onClick = { openExternalStoragePicker() }) {
                                         Text(stringResource(R.string.choose_folder))
                                     }
                                     Spacer(Modifier.height(8.dp))
