@@ -910,9 +910,6 @@ private fun FileManagerScreen() {
                                                 .padding(vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Checkbox(checked = f.uri.toString() in selectedFiles, onCheckedChange = { checked ->
-                                                selectedFiles = if (checked) selectedFiles + f.uri.toString() else selectedFiles - f.uri.toString()
-                                            })
                                             Icon(
                                                 if (f.isDirectory) Icons.Default.Folder
                                                 else Icons.Default.InsertDriveFile,
@@ -933,6 +930,18 @@ private fun FileManagerScreen() {
                                                 contentDescription = "Basılı tutarak seçenekler",
                                                 tint = Color.Gray
                                             )
+                                            if (selectedFiles.isNotEmpty()) {
+                                                Checkbox(
+                                                    checked = f.uri.toString() in selectedFiles,
+                                                    onCheckedChange = { checked ->
+                                                        selectedFiles = if (checked) {
+                                                            selectedFiles + f.uri.toString()
+                                                        } else {
+                                                            selectedFiles - f.uri.toString()
+                                                        }
+                                                    }
+                                                )
+                                            }
                                         }
                                         HorizontalDivider()
                                     }
