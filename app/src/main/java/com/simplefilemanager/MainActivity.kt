@@ -118,7 +118,7 @@ private fun FileManagerScreen() {
             ?.let { DocumentFile.fromTreeUri(ctx, it) }
     }
     var root by remember { mutableStateOf(savedExternalTree ?: internalStorage) }
-    var current by remember { mutableStateOf(root) }
+    var current by remember { mutableStateOf<DocumentFile?>(null) }
     var files by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var query by remember { mutableStateOf("") }
     var newName by remember { mutableStateOf("") }
@@ -217,8 +217,8 @@ private fun FileManagerScreen() {
             current = internalStorage
             showInstalledApps = false
             showSearch = false
+            query = ""
             refresh()
-            Unit
         } else {
             android.widget.Toast.makeText(
                 ctx,
@@ -253,8 +253,9 @@ private fun FileManagerScreen() {
             root = internalStorage
             current = internalStorage
             showInstalledApps = false
+            showSearch = false
+            query = ""
             refresh()
-            scope.launch { pagerState.animateScrollToPage(1) }
         }
     }
 
@@ -293,7 +294,6 @@ private fun FileManagerScreen() {
                     showSearch = false
                     query = ""
                     refresh()
-                    scope.launch { pagerState.animateScrollToPage(1) }
                 }
                 if (!permissionGranted) {
                     android.widget.Toast.makeText(
@@ -359,13 +359,19 @@ private fun FileManagerScreen() {
             dialog -> dialog = false
             showInstalledApps -> {
                 showInstalledApps = false
+                current = null
                 query = ""
-                scope.launch { pagerState.animateScrollToPage(0) }
+                showSearch = false
             }
             current != null &&
                 current?.uri != root?.uri &&
                 current?.uri != internalStorage.uri -> {
                 current = current?.parentFile ?: root
+                query = ""
+                showSearch = false
+            }
+            current != null -> {
+                current = null
                 query = ""
                 showSearch = false
             }
@@ -454,7 +460,7 @@ private fun FileManagerScreen() {
                         Tab(
                             selected = pagerState.currentPage == 1,
                             onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                            text = { Text(if (root?.uri == internalStorage.uri) "Dahili Depolama" else "Depolama") },
+                            text = { Text("Ana Sayfa") },
                             icon = { Icon(Icons.Default.Folder, contentDescription = null) }
                         )
                     }
@@ -503,7 +509,6 @@ private fun FileManagerScreen() {
                                         root = internalStorage
                                         current = internalStorage
                                         showSearch = true
-                                        scope.launch { pagerState.animateScrollToPage(1) }
                                     }
                                 }) {
                                     Icon(Icons.Default.ArrowForward, contentDescription = "Dosya ara")
@@ -582,8 +587,10 @@ private fun FileManagerScreen() {
                                 val pm = ctx.packageManager
                                 installedApps = runCatching { pm.getInstalledApplications(PackageManager.MATCH_ALL or PackageManager.GET_META_DATA) }.getOrDefault(emptyList())
                                 appCategory = 0
+                                current = null
+                                showSearch = false
+                                query = ""
                                 showInstalledApps = true
-                                scope.launch { pagerState.animateScrollToPage(1) }
                             },
                             colors = CardDefaults.cardColors(containerColor = Color.White)
                         ) {
