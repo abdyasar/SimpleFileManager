@@ -500,13 +500,11 @@ private fun FileManagerScreen() {
                         Tab(
                             selected = pagerState.currentPage == 0,
                             onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                            text = { Text("Ana Sayfa") },
                             icon = { Icon(Icons.Default.Home, contentDescription = null) }
                         )
                         Tab(
                             selected = pagerState.currentPage == 1,
                             onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                            text = { Text("Ana Sayfa") },
                             icon = { Icon(Icons.Default.Folder, contentDescription = null) }
                         )
                     }
